@@ -1,0 +1,160 @@
+{
+  "units": "meters",
+  "coordinate_system": "three.js +Y up（由 Blender +Z up 换算：x'=x, y'=z, z'=-y）",
+  "generated_with_blender": "5.3.0",
+  "blender_offset_applied": [
+    -31.27629,
+    -4.27743,
+    -0.00983
+  ],
+  "floor_y_threejs": 0.0,
+  "landing_surface": {
+    "kind": "floor",
+    "object": "Plane.001",
+    "note": "y=0 是商品落位表面（地板/地毯）"
+  },
+  "room_floor_y_threejs": 0.0,
+  "shadow_catcher": {
+    "material": "THREE.ShadowMaterial",
+    "y": 0.002,
+    "opacity_hint": 0.3,
+    "size_m": 1.39,
+    "note": "接影平面放 y=0.002 防 Z-fighting；receiveShadow=true"
+  },
+  "recommended_product_anchor_threejs": {
+    "position": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "safe_radius_m": 0.63,
+    "source": "auto (flat-area + in-frame search, mode=auto)",
+    "screen_uv_in_main_camera": [
+      0.77718,
+      0.2524
+    ]
+  },
+  "main_camera_threejs": {
+    "name": "Main",
+    "position": [
+      -9.52117,
+      1.06325,
+      -1.87657
+    ],
+    "target": [
+      0.00246,
+      0.95539,
+      -1.90144
+    ],
+    "orbit_target_suggestion": [
+      0.0,
+      0.3,
+      0.0
+    ],
+    "fov": 22.89519,
+    "aspect": "16:9",
+    "near": 0.05,
+    "far": 100.0,
+    "blender_lens_mm": 50.0,
+    "blender_clip_start_original": 2.5,
+    "lens_shift": [
+      0.0,
+      0.0
+    ],
+    "orbit_limits_suggestion": {
+      "minDistance": 0.6,
+      "maxDistance": 10.73865,
+      "azimuth_deg": 25,
+      "polar_deg": 15
+    }
+  },
+  "key_light_direction_threejs": {
+    "direction": [
+      0.38267,
+      -0.45122,
+      0.8062
+    ],
+    "meaning": "光线传播方向（从光源指向场景）",
+    "directional_light_position_suggestion": [
+      -2.29603,
+      2.70733,
+      -4.83721
+    ],
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "color_linear": [
+      1.0,
+      0.97,
+      0.93
+    ],
+    "source": "window daylight (sky rays escaping from product position)",
+    "window_direction_threejs": [
+      -0.42333,
+      0.15926,
+      -0.89187
+    ]
+  },
+  "environment": {
+    "file": "room_env.hdr",
+    "size": [
+      1024,
+      512
+    ],
+    "encoding": "Radiance RGBE, linear",
+    "captured_at_threejs": [
+      0.0,
+      0.8,
+      0.0
+    ],
+    "loader": "RGBELoader / HDRLoader",
+    "mapping": "THREE.EquirectangularReflectionMapping（与 Blender 世界全景约定一致，无需旋转）",
+    "orientation_check": {
+      "hdr_brightest_direction_blender": [
+        -0.19524,
+        0.97493,
+        0.10669
+      ],
+      "hdr_max": 18.23933,
+      "hdr_mean": 0.41448,
+      "angle_to_window_rays_deg": 14.26736,
+      "verdict": "OK"
+    }
+  },
+  "exterior_background": {
+    "file": "textures/fouriesburg_mountain_cloudy_1k.hdr",
+    "blender_strength": 1.0,
+    "blender_mapping_rotation_deg": [
+      0.0,
+      0.0,
+      -95.53954
+    ],
+    "usage": "可选：仅作窗外背景 scene.background（EquirectangularReflectionMapping）。Blender Mapping 绕 Z 旋转 θ ≈ three.js scene.backgroundRotation.y = θ（弧度），首次接入请目视确认。"
+  },
+  "color_management_source": {
+    "view_transform": "Filmic",
+    "look": "None",
+    "exposure": 0.0,
+    "gamma": 1.0,
+    "display": "sRGB",
+    "cycles_film_exposure": 1.0
+  },
+  "threejs_integration_notes": [
+    "room.glb 为 KHR_materials_unlit → MeshBasicMaterial；遍历 room 材质设 toneMapped = false，map.colorSpace 保持 THREE.SRGBColorSpace（GLTFLoader 默认），否则二次色调映射发灰。",
+    "烘焙图已含 Blender 视图变换（Filmic）结果，room 不吃任何灯光/环境。",
+    "只有 product.glb 用 room_env.hdr：PMREMGenerator.fromEquirectangular → 商品材质 envMap（或 scene.environment，Unlit 的 room 不受影响），再加 DirectionalLight（key_light_direction_threejs）castShadow 到接影平面。",
+    "renderer.outputColorSpace = THREE.SRGBColorSpace；商品 toneMapping 建议 THREE.ACESFilmicToneMapping 以贴近背景观感。",
+    "Draco：GLTFLoader.setDRACOLoader(new DRACOLoader().setDecoderPath('/draco/'))；EXT_texture_webp 为必需扩展。",
+    "Room_Glass 为半透明 PBR（保留原玻璃色调）：加载后 geometry.computeVertexNormals()，material.envMap = room_env，transparent=true，depthWrite=false，renderOrder=10。",
+    "相机 near 用 0.05（原 Blender 相机 clip_start=2.50 m，直接沿用会裁掉推近特写时的商品）。",
+    "OrbitControls：target=orbit_target_suggestion，距离/角度限制见 orbit_limits_suggestion，避免看到未优化的死角。"
+  ],
+  "export_notes": [
+    "Room_Shell: 删除 14 个位于主相机与近裁剪面(2.50m)之间的面（原渲染中本就被裁掉，网页 near=0.05 时会挡住镜头）",
+    "Room_Furniture: 删除 31 个位于主相机与近裁剪面(2.50m)之间的面（原渲染中本就被裁掉，网页 near=0.05 时会挡住镜头）",
+    "Room_Back: 删除 3193 个位于主相机与近裁剪面(2.50m)之间的面（原渲染中本就被裁掉，网页 near=0.05 时会挡住镜头）",
+    "烘焙组导出时未写法线（Unlit 不需要，可减小体积约 15%）；Room_Glass 由 three.js computeVertexNormals() 生成即可"
+  ]
+}
