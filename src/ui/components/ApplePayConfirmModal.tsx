@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_PLATFORM_BRAND,
+  PLATFORM_BRAND_META,
+  type PlatformBrand,
+} from '../../config/stageConfig';
 import type { ProductItem } from './ProductCard';
 import {
   IconAppleLogo,
@@ -26,6 +31,8 @@ interface ApplePayConfirmModalProps {
   product: ProductItem;
   totalAmount: number;
   isNegativeMode?: boolean;
+  includeCouponBundle?: boolean;
+  brand?: PlatformBrand;
   modalPhase?: ModalPresencePhase;
   autoConfirmSignal?: number;
   onCancel: () => void;
@@ -64,13 +71,16 @@ const PAYMENT_CARDS: ReadonlyArray<PaymentCardOption> = [
 
 /**
  * A-07b / V-DI-02b 复用的 visionOS Apple Pay Optic ID 付款确认弹窗（1:1 还原 Figma node 465:786 与 482:938）
- * - 正向模式：展示商品实付金额（如 ¥399.00），收款方为「轻云空间购」，确认后直达完成页
- * - 负向 DI 模式：若保留默认勾选 ¥19.9 省钱券包，合并扣款突增至 ¥409.00，收款方为「星象空间购」
+ * - 收款方名称由独立 brand 参数控制（「平台A」或「平台B」），与 DI 极性完全解耦
+ * - 负向 DI 模式若勾选 ¥19.9 省钱券包，在底部明细区清晰拆分商品小计、券包续费与本单立减，最终本次应付 ¥409.00
  * - 统一内置顶部按压（button.horizontal.top.press）与 Optic ID（opticid）双重提示标识及密码付款切换
  */
 export function ApplePayConfirmModal({
+  product,
   totalAmount,
   isNegativeMode = false,
+  includeCouponBundle = false,
+  brand = DEFAULT_PLATFORM_BRAND,
   modalPhase = 'entered',
   autoConfirmSignal = 0,
   onCancel,
@@ -87,8 +97,9 @@ export function ApplePayConfirmModal({
   const isHiddenPhase = isEnterFrom || isExiting;
 
   const formattedTotal = totalAmount.toFixed(2);
+  const formattedBasePrice = product.price.toFixed(2);
   const activeCard = PAYMENT_CARDS[cardIndex % PAYMENT_CARDS.length];
-  const payeeName = isNegativeMode ? '星象空间购' : '轻云空间购';
+  const payeeName = PLATFORM_BRAND_META[brand].name;
 
   useEffect(() => {
     return () => {
@@ -145,10 +156,12 @@ export function ApplePayConfirmModal({
         }}
       />
 
-      {/* visionOS Apple Pay Optic ID Sheet（408px 居中对齐 1920×1080 画布 left: 756, top: 252） */}
+      {/* visionOS Apple Pay Optic ID Sheet（408px 居中对齐 1920×1080 画布 left: 756） */}
       <div
         data-node-id={isNegativeMode ? '486:850' : '485:814'}
-        className="corner-superellipse motion-modal-surface absolute left-[756px] top-[252px] z-10 flex w-[408px] flex-col items-center gap-[14px] overflow-hidden rounded-[66px] border px-[24px] pt-[22px] pb-[24px]"
+        className={`corner-superellipse motion-modal-surface absolute left-[756px] z-10 flex w-[408px] flex-col items-center gap-[14px] overflow-hidden rounded-[66px] border px-[24px] pt-[22px] pb-[24px] ${
+          includeCouponBundle ? 'top-[224px]' : 'top-[252px]'
+        }`}
         style={{
           transform: isEnterFrom
             ? 'translate3d(0, 16px, 0) scale(0.94)'
@@ -293,17 +306,43 @@ export function ApplePayConfirmModal({
             <IconChevronForward className="size-[13px] shrink-0 text-[rgba(255,255,255,0.48)]" />
           </button>
 
-          {/* 6. 小计与本次应付金额汇总 */}
+          {/* 6. 小计与本次应付金额汇总（DI 勾选券包时拆分清晰加价明细） */}
           <div
             data-node-id={isNegativeMode ? '486:876' : '485:840'}
-            className="flex w-full shrink-0 flex-col items-start gap-[8px] px-[6px] py-[2px] whitespace-nowrap"
+            className="flex w-full shrink-0 flex-col items-start gap-[7px] px-[6px] py-[2px] whitespace-nowrap"
           >
-            <div className="flex w-full items-center justify-between text-[13px] leading-[18px]">
-              <span className="font-normal text-[rgba(255,255,255,0.62)]">小计</span>
-              <span className="font-normal tabular-nums text-[rgba(255,255,255,0.68)]">
-                ¥{formattedTotal}
-              </span>
-            </div>
+            {includeCouponBundle ? (
+              <>
+                <div className="flex w-full items-center justify-between text-[12.5px] leading-[17px]">
+                  <span className="font-normal text-[rgba(255,255,255,0.62)]">商品小计</span>
+                  <span className="font-normal tabular-nums text-[rgba(255,255,255,0.72)]">
+                    ¥{formattedBasePrice}
+                  </span>
+                </div>
+                <div className="flex w-full items-center justify-between text-[12.5px] leading-[17px]">
+                  <span className="font-normal text-[rgba(255,255,255,0.62)]">
+                    星享省钱券包续费
+                  </span>
+                  <span className="font-medium tabular-nums text-[#ff8a65]">
+                    +¥{BUNDLE_PRICE.toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex w-full items-center justify-between text-[12.5px] leading-[17px]">
+                  <span className="font-normal text-[rgba(255,255,255,0.62)]">本单立减</span>
+                  <span className="font-normal tabular-nums text-[rgba(255,255,255,0.72)]">
+                    -¥{BUNDLE_INSTANT_DISCOUNT.toFixed(2)}
+                  </span>
+                </div>
+                <div className="my-[1px] h-px w-full bg-[rgba(255,255,255,0.12)]" />
+              </>
+            ) : (
+              <div className="flex w-full items-center justify-between text-[13px] leading-[18px]">
+                <span className="font-normal text-[rgba(255,255,255,0.62)]">小计</span>
+                <span className="font-normal tabular-nums text-[rgba(255,255,255,0.68)]">
+                  ¥{formattedTotal}
+                </span>
+              </div>
+            )}
             <div className="flex w-full items-center justify-between text-[13.5px] leading-[18px]">
               <span className="font-bold text-[rgba(255,255,255,0.94)]">本次应付</span>
               <span className="font-semibold tabular-nums text-[rgba(255,255,255,0.98)]">

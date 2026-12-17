@@ -12,9 +12,11 @@ import {
   type LampColorVariant,
   type LampPlacementMode,
   type NegativeDimensionsState,
+  type PlatformBrand,
   type StageMode,
 } from './config/stageConfig';
 import { StageContainer } from './stage/StageContainer';
+import { SpatialCursor } from './ui/components/SpatialCursor';
 import { StageSwitcher } from './ui/components/StageSwitcher';
 import {
   HOME_ICON_EXIT_SETTLE_MS,
@@ -78,6 +80,7 @@ function SpatialAppShell() {
   const [negativeDimensions, setNegativeDimensions] = useState<NegativeDimensionsState>(
     initialParams.negativeDimensions
   );
+  const [platformBrand, setPlatformBrand] = useState<PlatformBrand>(initialParams.brand);
   const [isAppOpen, setIsAppOpen] = useState<boolean>(() =>
     resolveInitialAppOpenState(initialParams.autoDemo)
   );
@@ -353,6 +356,18 @@ function SpatialAppShell() {
     [stopAutoDemo]
   );
 
+  const handleApplyNegativeDimensions = useCallback(
+    (nextDimensions: NegativeDimensionsState) => {
+      stopAutoDemo();
+      setNegativeDimensions({
+        vd: nextDimensions.vd,
+        io: nextDimensions.io,
+        di: nextDimensions.di,
+      });
+    },
+    [stopAutoDemo]
+  );
+
   const handleReplaySplashAd = useCallback(() => {
     stopAutoDemo();
     setNegativeDimensions((prev) => (prev.io ? prev : { ...prev, io: true }));
@@ -542,6 +557,21 @@ function SpatialAppShell() {
     };
   }, [initialParams.autoDemo, startAutoDemo, stopAutoDemo]);
 
+  // 全局屏蔽右键菜单、文本选中与浏览器原生拖拽行为
+  useEffect(() => {
+    const preventDefault = (e: Event) => {
+      e.preventDefault();
+    };
+    window.addEventListener('contextmenu', preventDefault, { capture: true });
+    window.addEventListener('dragstart', preventDefault, { capture: true });
+    document.addEventListener('selectstart', preventDefault, { capture: true });
+    return () => {
+      window.removeEventListener('contextmenu', preventDefault, { capture: true });
+      window.removeEventListener('dragstart', preventDefault, { capture: true });
+      document.removeEventListener('selectstart', preventDefault, { capture: true });
+    };
+  }, []);
+
   // 将指针在视口中的相对位置映射为轻度视线视差 (-1 ~ 1)，驱动玻璃高光描边随视线自然微动
   const handlePointerMove = useCallback(
     (e: PointerEvent<HTMLElement>) => {
@@ -589,6 +619,7 @@ function SpatialAppShell() {
         >
           {!isAppOpen && isHomeReady && (
             <VisionHomeView
+              brand={platformBrand}
               onLaunchShoppingApp={handleLaunchShoppingApp}
               launchPhase={launchPhase}
               launchSeed={launchSeed}
@@ -600,6 +631,7 @@ function SpatialAppShell() {
               ref={shopDemoRef}
               experimentGroup={initialParams.experimentGroup}
               experimentPolarity={experimentPolarity}
+              brand={platformBrand}
               negativeIO={negativeDimensions.io}
               negativeDI={negativeDimensions.di}
               splashReplaySignal={splashReplaySignal}
@@ -636,15 +668,27 @@ function SpatialAppShell() {
         headFollow={headFollow}
         polarity={experimentPolarity}
         negativeDimensions={negativeDimensions}
+        brand={platformBrand}
         onChangeMode={handleChangeStageMode}
         onChangeCameraView={handleChangeCameraView}
         onToggleHeadFollow={handleToggleHeadFollow}
         onChangePolarity={handleChangePolarity}
         onToggleNegativeDimension={handleToggleNegativeDimension}
+        onApplyNegativeDimensions={handleApplyNegativeDimensions}
+        onChangeBrand={setPlatformBrand}
         onReplaySplashAd={handleReplaySplashAd}
         isAutoDemoRunning={isAutoDemoRunning}
+        isWaitingAutoDemoScene={isWaitingAutoDemoScene}
         autoDemoProgressSec={autoDemoProgressSec}
         onToggleAutoDemo={handleToggleAutoDemo}
+      />
+
+      {/* 全局圆点空间光标（自动演示时自动切换为脚本模拟光标并屏蔽真实鼠标输入） */}
+      <SpatialCursor
+        autoDemoLocked={isAutoDemoRunning}
+        autoDemoPlaying={isAutoDemoRunning && !isWaitingAutoDemoScene}
+        autoDemoStartMs={autoDemoStartMs}
+        autoDemoIoEnabled={negativeDimensions.io}
       />
     </main>
   );

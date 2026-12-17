@@ -12,6 +12,8 @@ export interface ProductReview {
   userName: string;
   avatarUrl: string;
   comment: string;
+  ratingLabel?: string;
+  tone?: 'positive' | 'neutral';
 }
 
 export type ProductAssuranceIconType = 'warranty' | 'shipping' | 'lighting' | 'material';
@@ -77,7 +79,7 @@ export const SHELF_PRODUCTS: ProductItem[] = [
     name: '音律氛围台灯',
     storeName: '声光造物旗舰店',
     subtitle: '蓝牙音响一体 · 陶土粉配色',
-    price: 699,
+    price: 399,
     tags: ['3D', '包邮', '七天无理由退换货', '99%好评', '近期下单800+'],
     imageUrl: '/assets/products/kulglass.webp',
   },
@@ -477,22 +479,22 @@ const DEFAULT_LAMP_ASSURANCES: ProductAssuranceItem[] = [
   {
     id: 'warranty',
     icon: 'warranty',
-    label: '官方正品 · 10年质保 · 7天无理由',
-    detail: '品牌官方直供，提供 10 年核心光源质保及签收起 7 天无理由退换服务。',
+    label: '7 天无理由退换',
+    detail: '支持开箱通电试亮，保持外观与配件完好即可办理退换',
     nodeId: '207:1817',
   },
   {
     id: 'shipping',
     icon: 'shipping',
-    label: '上海仓发货 · 预计明日送达 · 包邮',
-    detail: '今日 18:00 前下单由上海智能仓发出，顺丰次日达免运费。',
+    label: '全国包邮  48 小时内发货',
+    detail: '现货发出免运费，质量问题退换运费由商家承担',
     nodeId: '207:1818',
   },
   {
     id: 'lighting-spec',
     icon: 'lighting',
-    label: 'LED · 3000-4000K · 触摸开关',
-    detail: '内置低频闪暖白光 LED 光源（Ra ≥ 90），支持触摸无级调光。',
+    label: '2 年官方质保  支持电子发票',
+    detail: '核心光源与电路提供 2 年质保，下单后可在订单页开具发票',
     nodeId: '207:1819',
   },
 ];
@@ -503,8 +505,8 @@ const DEFAULT_TABLE_ASSURANCES: ProductAssuranceItem[] = [
   {
     id: 'furniture-spec',
     icon: 'material',
-    label: 'FSC 认证实木 · 环保水性漆 · 稳固承重',
-    detail: '精选 FSC 认证木材与无醛水性涂装，加厚榫卯结构承重稳固耐用。',
+    label: 'FSC 认证实木  2 年官方质保',
+    detail: '精选 FSC 认证木材与无醛水性涂装，下单后支持开具电子发票',
     nodeId: '207:1819',
   },
 ];
@@ -514,13 +516,17 @@ const DEFAULT_REVIEWS: ProductReview[] = [
     id: 'rev-1',
     userName: '林晚',
     avatarUrl: '/assets/avatars/reviewer-3.webp',
-    comment: '暖光漫射非常柔和，晚间放床头氛围感很好',
+    comment: '暖光漫射非常柔和，晚间放床头氛围感很好。',
+    ratingLabel: '5.0 分',
+    tone: 'positive',
   },
   {
     id: 'rev-2',
     userName: '陈默',
     avatarUrl: '/assets/avatars/reviewer-4.webp',
-    comment: '灯体做工细腻，尺寸比想象中更有质感',
+    comment: '做工和照明效果不错，只是底座体积略大，下单前建议先核对桌面尺寸。',
+    ratingLabel: '4.0 分',
+    tone: 'neutral',
   },
 ];
 
@@ -551,7 +557,12 @@ export function getProductDetailMeta(product: ProductItem): ProductDetailMeta {
         { id: 'orange-white', label: '赤陶暖橘', primaryHex: '#EA581C', secondaryHex: '#F5F5F7' },
         { id: 'black-white', label: '极简黑白', primaryHex: '#1C1C1E', secondaryHex: '#F5F5F7' },
       ]
-    : DEFAULT_COLORS;
+    : isAcousticHero
+      ? [
+          { id: 'orange-white', label: '陶土粉', primaryHex: '#7E3329', secondaryHex: '#FECDB1' },
+          { id: 'black-white', label: '墨黑', primaryHex: '#1C1C1E', secondaryHex: '#F5F5F7' },
+        ]
+      : DEFAULT_COLORS;
 
   return {
     galleryImages,
@@ -566,13 +577,17 @@ export function getProductDetailMeta(product: ProductItem): ProductDetailMeta {
             id: 'rev-1',
             userName: '林晚',
             avatarUrl: '/assets/avatars/reviewer-1.webp',
-            comment: '灯光柔和不刺眼，摆在客厅茶几大小刚好，质感挺稳的',
+            comment: '灯光柔和不刺眼，摆在客厅茶几大小刚好，底座做工挺稳的。',
+            ratingLabel: '5.0 分',
+            tone: 'positive',
           },
           {
             id: 'rev-2',
             userName: '陈默',
             avatarUrl: '/assets/avatars/reviewer-2.webp',
-            comment: '触摸调光顺手，电源线略长需要稍微收纳',
+            comment: '触摸调光顺手，但电源线略长，放在窄边几上需要稍微收纳。',
+            ratingLabel: '4.0 分',
+            tone: 'neutral',
           },
         ]
       : isAcousticHero
@@ -581,13 +596,17 @@ export function getProductDetailMeta(product: ProductItem): ProductDetailMeta {
               id: 'rev-1',
               userName: '林晚',
               avatarUrl: '/assets/avatars/reviewer-1.webp',
-              comment: '造型可爱又温柔，开灯后整个客厅都暖起来了',
+              comment: '磨砂玻璃开灯后漫射很柔和，蓝牙放轻音乐音质清澈，放客厅茶几氛围很好。',
+              ratingLabel: '5.0 分',
+              tone: 'positive',
             },
             {
               id: 'rev-2',
               userName: '陈默',
               avatarUrl: '/assets/avatars/reviewer-2.webp',
-              comment: '音质清澈、旋转调光很顺滑，百搭桌面角落',
+              comment: '旋转调光很顺手，不过直径 26.7cm 放小茶几略占空间，2 米电源线需要稍微理一下。',
+              ratingLabel: '4.0 分',
+              tone: 'neutral',
             },
           ]
         : DEFAULT_REVIEWS,

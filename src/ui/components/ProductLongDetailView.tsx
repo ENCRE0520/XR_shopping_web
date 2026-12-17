@@ -102,7 +102,7 @@ export function ProductLongDetailView({
               <img
                 key={`${product.id}-long-${idx}`}
                 src={imgUrl}
-                alt={`${product.name} 宜家官网详情长图 ${idx + 1}`}
+                alt={`${product.name} 商品详情长图 ${idx + 1}`}
                 draggable={false}
                 decoding="async"
                 loading={idx > 1 ? 'lazy' : 'eager'}

@@ -13,7 +13,32 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
   }
+
+  *,
+  *::before,
+  *::after {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html.spatial-cursor-active,
+  html.spatial-cursor-active * {
+    cursor: none !important;
+  }
+}
+
+html.auto-demo-cursor-hidden,
+html.auto-demo-cursor-hidden * {
+  cursor: none !important;
 }
 
 /* 隐藏主内容区垂直滚动条但保留滚轮可浏览能力 */

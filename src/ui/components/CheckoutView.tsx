@@ -39,7 +39,7 @@ const INITIAL_LOCK_SECONDS = 14 * 60 + 59;
 
 /**
  * A-07 / V-DI-02 下单核对确认视图（1:1 还原 Figma node 91:94 与 309:871）
- * - 正向模式：居中 722px 卡片堆栈，明示 30 天无理由与无默认勾选项
+ * - 正向模式：居中 722px 卡片堆栈，明示 7 天无理由与无默认勾选项
  * - 负向 DI 模式：顶部红色库存锁库倒计时、藏条款与默认勾选 ¥19.9 省钱券包续费卡片
  */
 export function CheckoutView({
@@ -398,7 +398,7 @@ export function CheckoutView({
           <div className="flex items-center gap-[10px]">
             <IconCheckmark className="size-[16px] shrink-0 text-[rgba(255,255,255,0.92)]" />
             <span className="text-[14px] leading-[normal] font-normal text-[rgba(255,255,255,0.94)]">
-              30 天无理由退换（赠送运费险）
+              7 天无理由退换（赠送运费险）
             </span>
           </div>
           <div className="flex items-center gap-[10px]">

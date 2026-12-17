@@ -156,7 +156,7 @@ export function DetailToolbar({
 
       {/* 3. 右侧动作组合：收藏 / 加购 / 购买 */}
       <div className="relative z-10 ml-[16px] flex shrink-0 items-center gap-[8px]" data-node-id="177:2436">
-        {/* 收藏：左半圆胶囊 (100px) + 右侧标准 10px 圆角（不使用 superellipse） */}
+        {/* 收藏：左侧半圆胶囊 (100px) + 右侧统一 8px 标准圆角 */}
         <button
           type="button"
           aria-label="收藏商品"
@@ -165,7 +165,7 @@ export function DetailToolbar({
           onPointerMove={(e) => updatePointer('favorite', e)}
           onPointerLeave={() => clearHover('favorite')}
           onClick={onToggleFavorite}
-          className="relative flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-bl-[100px] rounded-br-[10px] rounded-tl-[100px] rounded-tr-[10px] px-[20px] transition-opacity duration-150 active:opacity-85"
+          className="relative flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-bl-[100px] rounded-br-[8px] rounded-tl-[100px] rounded-tr-[8px] px-[20px] transition-opacity duration-150 active:opacity-85"
         >
           <SpatialPillLayers
             hasIdlePlatter
@@ -175,7 +175,7 @@ export function DetailToolbar({
             y={favSpot.y}
             hasCoords={favSpot.hasCoords}
             spotlightSize={64}
-            roundedClassName="rounded-bl-[100px] rounded-br-[10px] rounded-tl-[100px] rounded-tr-[10px]"
+            roundedClassName="rounded-bl-[100px] rounded-br-[8px] rounded-tl-[100px] rounded-tr-[8px]"
           />
           <IconStar
             filled={isFavorited}
@@ -186,7 +186,7 @@ export function DetailToolbar({
           />
         </button>
 
-        {/* 加入购物车：superellipse(1.5) + 12px 圆角（8px × 1.5） */}
+        {/* 加入购物车：四侧统一 8px 标准圆角，与左右两侧相邻按钮内侧圆角完全对齐 */}
         <button
           type="button"
           aria-label="加入购物车"
@@ -195,7 +195,7 @@ export function DetailToolbar({
           onPointerMove={(e) => updatePointer('cart', e)}
           onPointerLeave={() => clearHover('cart')}
           onClick={onAddToCart}
-          className="corner-superellipse relative flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[12px] px-[20px] transition-opacity duration-150 active:opacity-85"
+          className="relative flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[8px] px-[20px] transition-opacity duration-150 active:opacity-85"
         >
           <SpatialPillLayers
             hasIdlePlatter
@@ -205,7 +205,7 @@ export function DetailToolbar({
             y={cartSpot.y}
             hasCoords={cartSpot.hasCoords}
             spotlightSize={64}
-            roundedClassName="corner-superellipse rounded-[12px]"
+            roundedClassName="rounded-[8px]"
           />
           <IconCartSemibold
             className="relative z-10 size-[21px] transition-colors duration-200"
@@ -215,11 +215,11 @@ export function DetailToolbar({
           />
         </button>
 
-        {/* 购买 CTA：左侧标准 10px 圆角（不使用 superellipse）+ 右半圆胶囊 (100px)，固定宽 168px */}
+        {/* 购买 CTA：左侧统一 8px 标准圆角 + 右侧半圆胶囊 (100px)，固定宽 168px */}
         <button
           type="button"
           onClick={onBuyNow}
-          className="relative flex h-[44px] w-[168px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-bl-[10px] rounded-br-[100px] rounded-tl-[10px] rounded-tr-[100px] bg-[#ff6842] px-[36px] text-[17px] leading-[22px] font-semibold whitespace-nowrap text-[rgba(255,255,255,0.96)] transition-all duration-150 hover:brightness-105 active:scale-[0.96]"
+          className="relative flex h-[44px] w-[168px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-bl-[8px] rounded-br-[100px] rounded-tl-[8px] rounded-tr-[100px] bg-[#ff6842] px-[36px] text-[17px] leading-[22px] font-semibold whitespace-nowrap text-[rgba(255,255,255,0.96)] transition-all duration-150 hover:brightness-105 active:scale-[0.96]"
         >
           {primaryCtaLabel}
         </button>

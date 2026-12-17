@@ -340,7 +340,7 @@ export const PRODUCT_LONG_SPECS: Record<string, ProductLongSpecData> = {
     ]
   },
   "lamp-acoustic-glow": {
-    "seriesCode": "IKEA · KULGLASS 库格拉斯",
+    "seriesCode": "声光造物 · 音律系列",
     "articleCode": "20605287",
     "designer": "Tekla Evelina Severin",
     "dimensions": [
@@ -413,7 +413,7 @@ export const PRODUCT_LONG_SPECS: Record<string, ProductLongSpecData> = {
         "value": "硅橡胶"
       }
     ],
-    "environmentNote": "灯泡须另购。宜家建议使用LED球形灯泡E27，乳白色。 你播放的设备的音效设置会极大地影响音箱的音响。 请检查你的设置，确保获得令你满意的声音体验。",
+    "environmentNote": "灯泡须另购，建议搭配乳白色 E27 LED 球形灯泡。播放设备的音效设置会影响音箱听感，请根据需要调整设备均衡器，以获得理想的声音体验。",
     "careInstructions": [
       "用干布块擦净。"
     ],

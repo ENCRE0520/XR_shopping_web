@@ -22,6 +22,7 @@ interface PromoVenueViewProps {
   onSelectFilter: (filter: PromoVenueFilterId) => void;
   onSelectProduct: (id: string) => void;
   onOpenCouponModal: () => void;
+  onReturnHome: () => void;
 }
 
 interface CouponExchangeOffer {
@@ -140,7 +141,11 @@ export function PromoVenueView({
   onSelectFilter,
   onSelectProduct,
   onOpenCouponModal,
+  onReturnHome,
 }: PromoVenueViewProps) {
+  const { updatePointer: updateBackPointer, clearHover: clearBackHover, getProps: getBackProps } =
+    usePillSpotlight<'back'>();
+  const backSpot = getBackProps('back');
   const [coins, setCoins] = useState(INITIAL_COINS);
   const [claimedTimedDrop, setClaimedTimedDrop] = useState(false);
   const [claimedBrowseDrop, setClaimedBrowseDrop] = useState(false);
@@ -241,11 +246,40 @@ export function PromoVenueView({
             />
           </div>
 
-          {/* 左上金币余额胶囊 (461:1024) */}
+          {/* 左上角返回首页按钮（与正向详情页左上角返回按钮位置及样式统一） */}
+          <button
+            type="button"
+            data-node-id="461:1235"
+            aria-label="返回首页"
+            onPointerEnter={(e) => updateBackPointer('back', e)}
+            onPointerMove={(e) => updateBackPointer('back', e)}
+            onPointerLeave={() => clearBackHover('back')}
+            onClick={(e) => {
+              e.stopPropagation();
+              onReturnHome();
+            }}
+            className="absolute left-[24px] top-[24px] z-20 flex size-[44px] cursor-pointer items-center justify-center overflow-hidden rounded-[100px] bg-[rgba(116,116,122,0.28)] text-[rgba(255,255,255,0.96)] transition-transform duration-150 active:scale-95"
+            style={{
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
+            }}
+          >
+            <SpatialPillLayers
+              isActive={false}
+              isHovered={backSpot.isHovered}
+              x={backSpot.x}
+              y={backSpot.y}
+              hasCoords={backSpot.hasCoords}
+              spotlightSize={52}
+            />
+            <IconChevronBackward className="relative z-10 size-[22px]" />
+          </button>
+
+          {/* 金币余额胶囊 (461:1024)：紧邻左上返回按钮右侧居中对齐 */}
           <div
             data-node-id="461:1024"
             data-name="Coin Balance Pill"
-            className="absolute left-[24px] top-[24px] flex h-[36px] items-center justify-center rounded-[100px] border-[0.5px] border-[rgba(0,0,0,0.1)] bg-white pl-[12px] pr-[14px]"
+            className="absolute left-[80px] top-[28px] flex h-[36px] items-center justify-center rounded-[100px] border-[0.5px] border-[rgba(0,0,0,0.1)] bg-white pl-[12px] pr-[14px]"
           >
             <p className="flex items-center whitespace-pre text-black">
               <IconYenSignCircleFill className="mr-[5px] size-[15px] shrink-0 text-[#ff6842]" />
@@ -265,7 +299,7 @@ export function PromoVenueView({
             data-node-id="461:1026"
             data-name="Rules Pill"
             onClick={onOpenCouponModal}
-            className="absolute left-[416px] top-[26px] flex h-[32px] cursor-pointer items-center justify-center rounded-[100px] bg-[rgba(0,0,0,0.45)] px-[12px] text-[12px] leading-normal font-medium whitespace-nowrap text-white transition-colors duration-150 hover:bg-[rgba(0,0,0,0.62)] active:scale-95"
+            className="absolute left-[416px] top-[30px] flex h-[32px] cursor-pointer items-center justify-center rounded-[100px] bg-[rgba(0,0,0,0.45)] px-[12px] text-[12px] leading-normal font-medium whitespace-nowrap text-white transition-colors duration-150 hover:bg-[rgba(0,0,0,0.62)] active:scale-95"
           >
             活动规则
           </button>
@@ -876,11 +910,8 @@ export function PromoVenueView({
 interface PromoVenueToolbarProps {
   activeFilter: PromoVenueFilterId;
   onSelectFilter: (filter: PromoVenueFilterId) => void;
-  onReturnHome: () => void;
   glassControl?: GlassLaunchControl;
 }
-
-type PromoToolbarPillId = 'back' | PromoVenueFilterId;
 
 const PROMO_TOOLBAR_TABS: ReadonlyArray<{ id: PromoVenueFilterId; label: string }> = [
   { id: 'main', label: '金币乐园' },
@@ -894,11 +925,9 @@ const PROMO_TOOLBAR_TABS: ReadonlyArray<{ id: PromoVenueFilterId; label: string 
 export function PromoVenueToolbar({
   activeFilter,
   onSelectFilter,
-  onReturnHome,
   glassControl,
 }: PromoVenueToolbarProps) {
-  const { updatePointer, clearHover, getProps } = usePillSpotlight<PromoToolbarPillId>();
-  const backSpot = getProps('back');
+  const { updatePointer, clearHover, getProps } = usePillSpotlight<PromoVenueFilterId>();
   const glassShell = resolveGlassLaunchShell({
     control: glassControl,
     baseTransform: 'translateX(-50%)',
@@ -927,26 +956,6 @@ export function PromoVenueToolbar({
         className={`relative z-10 flex items-center gap-[8px] ${glassShell.contentOpacityDurationClass}`}
         style={{ opacity: glassShell.isCollapsed ? 0 : 1 }}
       >
-        <button
-          type="button"
-          data-node-id="461:1235"
-          onPointerEnter={(e) => updatePointer('back', e)}
-          onPointerMove={(e) => updatePointer('back', e)}
-          onPointerLeave={() => clearHover('back')}
-          onClick={onReturnHome}
-          className="relative z-10 flex h-[44px] shrink-0 cursor-pointer items-center justify-center gap-[4px] overflow-hidden rounded-[100px] px-[20px] text-[17px] leading-[22px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.88)] transition-opacity duration-150 active:opacity-85"
-        >
-          <SpatialPillLayers
-            isActive={false}
-            isHovered={backSpot.isHovered}
-            x={backSpot.x}
-            y={backSpot.y}
-            hasCoords={backSpot.hasCoords}
-            spotlightSize={72}
-          />
-          <IconChevronBackward className="relative z-10 size-[16px] shrink-0" />
-          <span className="relative z-10">返回首页</span>
-        </button>
 
         {PROMO_TOOLBAR_TABS.map((item) => {
           const isActive = item.id === activeFilter;

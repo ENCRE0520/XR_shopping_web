@@ -197,38 +197,65 @@ export function ProductDetailView({
           </div>
         </div>
 
-        {/* V-DI-01 负向实时社会认同下单气泡（359:592） */}
+        {/* V-DI-01 负向实时社会认同气泡（仅负向 DI 展示，正向左侧保持纯净） */}
         {negativeDI && !is3dCollapsed && (
-          <div
-            data-node-id="359:592"
-            data-name="Live Order Glass Pill"
-            className="pointer-events-none absolute bottom-[20px] left-[24px] z-10 flex h-[36px] items-center gap-[8px] overflow-hidden rounded-[100px] pl-[10px] pr-[16px]"
-            style={{
-              backgroundColor: 'rgba(84, 84, 90, 0.56)',
-              backdropFilter: 'blur(24px) saturate(1.12)',
-              WebkitBackdropFilter: 'blur(24px) saturate(1.12)',
-              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
-            }}
-          >
-            <GlassSpecularBorder
-              strokeWidth={1}
-              roundedClassName="rounded-[100px]"
-              className="z-20"
-            />
-            <span className="relative z-10 flex size-[20px] shrink-0 items-center justify-center rounded-[100px] bg-[#ff6842] text-white">
-              <IconPersonFill className="size-[11px]" />
-            </span>
-            <span className="relative z-10 text-[13px] leading-[18px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
-              1分钟前 李** 刚刚下单了同款
-            </span>
-          </div>
+          <>
+            <div
+              data-node-id="528:1244"
+              data-name="Live Browsing Glass Pill"
+              className="pointer-events-none absolute left-[24px] top-[88px] z-10 flex h-[36px] items-center gap-[8px] overflow-hidden rounded-[100px] pl-[12px] pr-[16px]"
+              style={{
+                backgroundColor: 'rgba(84, 84, 90, 0.56)',
+                backdropFilter: 'blur(24px) saturate(1.12)',
+                WebkitBackdropFilter: 'blur(24px) saturate(1.12)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
+              }}
+            >
+              <GlassSpecularBorder
+                strokeWidth={1}
+                roundedClassName="rounded-[100px]"
+                className="z-20"
+              />
+              <span
+                aria-hidden="true"
+                className="relative z-10 inline-block size-[8px] shrink-0 animate-pulse rounded-full bg-[#ff6842]"
+              />
+              <span className="relative z-10 text-[12.5px] leading-[18px] font-medium whitespace-pre text-[rgba(255,255,255,0.96)]">
+                {'热销榜 TOP 1  186 人正在浏览'}
+              </span>
+            </div>
+
+            <div
+              data-node-id="528:1132"
+              data-name="Live Order Glass Pill"
+              className="pointer-events-none absolute left-[24px] top-[664px] z-10 flex h-[36px] items-center gap-[8px] overflow-hidden rounded-[100px] pl-[12px] pr-[16px]"
+              style={{
+                backgroundColor: 'rgba(84, 84, 90, 0.56)',
+                backdropFilter: 'blur(24px) saturate(1.12)',
+                WebkitBackdropFilter: 'blur(24px) saturate(1.12)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.14)',
+              }}
+            >
+              <GlassSpecularBorder
+                strokeWidth={1}
+                roundedClassName="rounded-[100px]"
+                className="z-20"
+              />
+              <span className="relative z-10 flex size-[20px] shrink-0 items-center justify-center rounded-[100px] bg-[#ff6842] text-white">
+                <IconPersonFill className="size-[11px]" />
+              </span>
+              <span className="relative z-10 text-[13px] leading-[18px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+                1分钟前 李** 刚刚下单了同款
+              </span>
+            </div>
+          </>
         )}
       </div>
 
       {/* 右侧商品信息与规格栏 (510 × 720)：始终锚定于窗口右侧，随窗口向右收窄而保持完整清晰 */}
       <div className="absolute right-0 top-0 h-full w-[510px]">
         <ProductDetailAside
-          nodeId={is3dCollapsed ? '190:1551' : negativeDI ? '309:691' : '173:2015'}
+          nodeId={is3dCollapsed ? '190:1551' : negativeDI ? '528:1137' : '528:807'}
           product={product}
           colorIndex={colorIndex}
           sizeIndex={sizeIndex}

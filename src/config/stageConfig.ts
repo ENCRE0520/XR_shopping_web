@@ -12,6 +12,22 @@ export type LampPlacementMode = 'center' | 'tabletop';
 export type LampColorVariant = 'black-white' | 'orange-white';
 export type ExperimentGroup = 'A' | 'B' | 'C' | 'D';
 export type ExperimentPolarity = 'positive' | 'negative';
+export type PlatformBrand = 'A' | 'B';
+
+export const DEFAULT_PLATFORM_BRAND: PlatformBrand = 'A';
+
+export const PLATFORM_BRAND_META: Record<
+  PlatformBrand,
+  { id: PlatformBrand; name: string; shortLabel: string }
+> = {
+  A: { id: 'A', name: '平台A', shortLabel: '平台A' },
+  B: { id: 'B', name: '平台B', shortLabel: '平台B' },
+};
+
+export const PLATFORM_BRAND_OPTIONS = [
+  PLATFORM_BRAND_META.A,
+  PLATFORM_BRAND_META.B,
+] as const;
 
 export interface NegativeDimensionsState {
   /** 开关 1：3D 视觉失真（V-VD） */
@@ -20,6 +36,118 @@ export interface NegativeDimensionsState {
   io: boolean;
   /** 开关 3：决策诱导与藏条款（V-DI-01 / V-DI-02 / V-DI-02b） */
   di: boolean;
+}
+
+export type ExperimentVideoId = 'V1' | 'V2' | 'V3' | 'V4' | 'V5' | 'V6' | 'V7' | 'V8';
+
+export interface ExperimentVideoPreset {
+  id: ExperimentVideoId;
+  groupIndex: 1 | 2 | 3 | 4;
+  groupLabel: string;
+  groupCode: string;
+  code: string;
+  shortLabel: string;
+  summary: string;
+  dimensions: NegativeDimensionsState;
+}
+
+export const EXPERIMENT_VIDEO_PRESETS: readonly ExperimentVideoPreset[] = [
+  {
+    id: 'V1',
+    groupIndex: 1,
+    groupLabel: '大组1 顺畅+透明',
+    groupCode: 'EOU+IT',
+    code: 'PR + EOU + IT',
+    shortLabel: '全正向',
+    summary: '逼真3D / 顺畅 / 透明',
+    dimensions: { vd: false, io: false, di: false },
+  },
+  {
+    id: 'V2',
+    groupIndex: 1,
+    groupLabel: '大组1 顺畅+透明',
+    groupCode: 'EOU+IT',
+    code: 'VD + EOU + IT',
+    shortLabel: '仅失真',
+    summary: '失真3D / 顺畅 / 透明',
+    dimensions: { vd: true, io: false, di: false },
+  },
+  {
+    id: 'V3',
+    groupIndex: 2,
+    groupLabel: '大组2 阻碍+透明',
+    groupCode: 'IO+IT',
+    code: 'PR + IO + IT',
+    shortLabel: '仅阻碍',
+    summary: '逼真3D / 阻碍 / 透明',
+    dimensions: { vd: false, io: true, di: false },
+  },
+  {
+    id: 'V4',
+    groupIndex: 2,
+    groupLabel: '大组2 阻碍+透明',
+    groupCode: 'IO+IT',
+    code: 'VD + IO + IT',
+    shortLabel: '失真+阻碍',
+    summary: '失真3D / 阻碍 / 透明',
+    dimensions: { vd: true, io: true, di: false },
+  },
+  {
+    id: 'V5',
+    groupIndex: 3,
+    groupLabel: '大组3 顺畅+诱导',
+    groupCode: 'EOU+DI',
+    code: 'PR + EOU + DI',
+    shortLabel: '仅诱导',
+    summary: '逼真3D / 顺畅 / 诱导',
+    dimensions: { vd: false, io: false, di: true },
+  },
+  {
+    id: 'V6',
+    groupIndex: 3,
+    groupLabel: '大组3 顺畅+诱导',
+    groupCode: 'EOU+DI',
+    code: 'VD + EOU + DI',
+    shortLabel: '失真+诱导',
+    summary: '失真3D / 顺畅 / 诱导',
+    dimensions: { vd: true, io: false, di: true },
+  },
+  {
+    id: 'V7',
+    groupIndex: 4,
+    groupLabel: '大组4 阻碍+诱导',
+    groupCode: 'IO+DI',
+    code: 'PR + IO + DI',
+    shortLabel: '阻碍+诱导',
+    summary: '逼真3D / 阻碍 / 诱导',
+    dimensions: { vd: false, io: true, di: true },
+  },
+  {
+    id: 'V8',
+    groupIndex: 4,
+    groupLabel: '大组4 阻碍+诱导',
+    groupCode: 'IO+DI',
+    code: 'VD + IO + DI',
+    shortLabel: '全负向',
+    summary: '失真3D / 阻碍 / 诱导',
+    dimensions: { vd: true, io: true, di: true },
+  },
+] as const;
+
+/**
+ * 根据当前三开关布尔组合解析对应的 8 段实验视频预设（V1-V8）
+ */
+export function resolveExperimentVideoPreset(
+  dimensions: NegativeDimensionsState
+): ExperimentVideoPreset {
+  return (
+    EXPERIMENT_VIDEO_PRESETS.find(
+      (preset) =>
+        preset.dimensions.vd === dimensions.vd &&
+        preset.dimensions.io === dimensions.io &&
+        preset.dimensions.di === dimensions.di
+    ) ?? EXPERIMENT_VIDEO_PRESETS[0]
+  );
 }
 
 export interface StageSceneOption {
@@ -359,6 +487,7 @@ export interface RuntimeStageParams {
   experimentGroup: ExperimentGroup;
   experimentPolarity: ExperimentPolarity;
   negativeDimensions: NegativeDimensionsState;
+  brand: PlatformBrand;
   debug: boolean;
   autoDemo: boolean;
 }
@@ -493,7 +622,9 @@ function parseOptionalBoolParam(raw: string | null): boolean | null {
  * - ?follow=1 | true（默认关闭，开启后镜头随鼠标轻微旋转模拟人眼自然转头）
  * - ?group=A | B | C | D（默认 A，预留四组对照扩展位）
  * - ?polarity=positive | negative 或 ?mode=positive | negative（默认 positive；注意不干扰 ?view=detail&mode=3d）
+ * - ?video=V1 | ... | V8（可选预设视频组合覆盖）
  * - ?vd=0|1 & ?io=0|1 & ?di=0|1（可选单维度负向开关覆盖）
+ * - ?brand=A | B（默认 A，独立控制平台名称「平台A / 平台B」，与 DI 解耦）
  * - ?debug=1 | true（默认关闭，开启后显示实时光影与落位参数微调浮窗）
  * - ?demo=1 | true 或 ?autoplay=1 | true（默认关闭，开启后进入网页自动播放 46s 统一录制脚本）
  */
@@ -505,9 +636,11 @@ export function resolveRuntimeStageParams(
   const rawCam = params.get('cam')?.toLowerCase();
   const rawFollow = params.get('follow')?.toLowerCase();
   const rawGroup = params.get('group')?.toUpperCase();
+  const rawBrand = params.get('brand')?.toLowerCase();
   const rawDebug = params.get('debug')?.toLowerCase();
   const rawPolarity = params.get('polarity')?.toLowerCase();
   const rawMode = params.get('mode')?.toLowerCase();
+  const rawVideo = params.get('video')?.toUpperCase();
 
   let stageMode: StageMode;
   if (rawStage === 'image') {
@@ -540,6 +673,13 @@ export function resolveRuntimeStageParams(
       ? rawGroup
       : DEFAULT_EXPERIMENT_GROUP;
 
+  const brand: PlatformBrand =
+    rawBrand === 'b' || rawBrand === 'platformb' || rawBrand === 'xingxiang'
+      ? 'B'
+      : rawBrand === 'a' || rawBrand === 'platforma' || rawBrand === 'qingyun'
+        ? 'A'
+        : DEFAULT_PLATFORM_BRAND;
+
   let baseNegative = DEFAULT_EXPERIMENT_POLARITY === 'negative';
   if (rawPolarity === 'negative' || rawMode === 'negative') {
     baseNegative = true;
@@ -547,14 +687,18 @@ export function resolveRuntimeStageParams(
     baseNegative = false;
   }
 
+  const matchedVideoPreset = rawVideo
+    ? EXPERIMENT_VIDEO_PRESETS.find((preset) => preset.id === rawVideo)
+    : undefined;
+
   const vdOverride = parseOptionalBoolParam(params.get('vd'));
   const ioOverride = parseOptionalBoolParam(params.get('io'));
   const diOverride = parseOptionalBoolParam(params.get('di'));
 
   const negativeDimensions: NegativeDimensionsState = {
-    vd: vdOverride ?? baseNegative,
-    io: ioOverride ?? baseNegative,
-    di: diOverride ?? baseNegative,
+    vd: vdOverride ?? matchedVideoPreset?.dimensions.vd ?? baseNegative,
+    io: ioOverride ?? matchedVideoPreset?.dimensions.io ?? baseNegative,
+    di: diOverride ?? matchedVideoPreset?.dimensions.di ?? baseNegative,
   };
 
   const experimentPolarity: ExperimentPolarity =
@@ -575,6 +719,7 @@ export function resolveRuntimeStageParams(
     experimentGroup,
     experimentPolarity,
     negativeDimensions,
+    brand,
     debug,
     autoDemo,
   };

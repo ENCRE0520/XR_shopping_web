@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_PLATFORM_BRAND,
+  PLATFORM_BRAND_META,
+  type PlatformBrand,
+} from '../../config/stageConfig';
 import { SpatialPillLayers, usePillSpotlight } from './GazeHoverSpotlight';
 import { GlassSpecularBorder } from './GlassSpecularBorder';
 import { IconBagFill } from './SfIcons';
 
 interface VisionHomeViewProps {
+  brand?: PlatformBrand;
   onLaunchShoppingApp: (withIconGrid?: boolean) => void;
   launchPhase?: 'idle' | 'launching' | 'opening' | 'closing';
   launchSeed?: number;
@@ -217,7 +223,7 @@ function HomeAppButton({
       data-app-id={item.id}
       data-exit-delay-ms={isLaunching ? String(exitDelayMs) : undefined}
       data-enter-delay-ms={isClosing ? String(enterDelayMs) : undefined}
-      aria-label={item.isPrimaryApp ? '打开空间购应用' : item.label}
+      aria-label={item.isPrimaryApp ? `打开${item.label}应用` : item.label}
       onClick={onClick}
       style={
         isLaunching
@@ -287,10 +293,19 @@ function HomeAppButton({
  * - 点击第三行左侧珊瑚色「空间购」图标平滑拉起 SpatialShopWindow 进入购物体验
  */
 export function VisionHomeView({
+  brand = DEFAULT_PLATFORM_BRAND,
   onLaunchShoppingApp,
   launchPhase = 'idle',
   launchSeed = 1,
 }: VisionHomeViewProps) {
+  const brandName = PLATFORM_BRAND_META[brand].name;
+  const thirdRowApps = useMemo(
+    () =>
+      THIRD_ROW_APPS.map((item) =>
+        item.isPrimaryApp ? { ...item, label: brandName } : item
+      ),
+    [brandName]
+  );
   const [activeHomeTab, setActiveHomeTab] = useState<HomeTabId>('apps');
   const [hintText, setHintText] = useState<string | null>(null);
   const [pulsePrimary, setPulsePrimary] = useState(false);
@@ -337,7 +352,7 @@ export function VisionHomeView({
   }, []);
 
   const showLaunchHint = (appLabel: string) => {
-    setHintText(`「${appLabel}」未参与本次实验  请点击「空间购」图标进入`);
+    setHintText(`「${appLabel}」未参与本次实验  请点击「${brandName}」图标进入`);
     setPulsePrimary(true);
     if (hintTimerRef.current !== null) {
       window.clearTimeout(hintTimerRef.current);
@@ -492,7 +507,7 @@ export function VisionHomeView({
           </div>
 
           <div data-node-id="372:917" className="flex items-start justify-center">
-            {THIRD_ROW_APPS.map((item, colIndex) => (
+            {thirdRowApps.map((item, colIndex) => (
               <HomeAppButton
                 key={item.id}
                 item={item}
@@ -503,7 +518,7 @@ export function VisionHomeView({
                 enterDelayMs={iconEnterDelays[item.id] ?? 0}
                 rowIndex={2}
                 colIndex={colIndex}
-                rowLength={THIRD_ROW_APPS.length}
+                rowLength={thirdRowApps.length}
                 onClick={
                   item.isPrimaryApp
                     ? () => onLaunchShoppingApp(true)
@@ -556,7 +571,7 @@ export function VisionHomeView({
               {activeHomeTab === 'people' ? '空间联系人' : '沉浸环境空间'}
             </h2>
             <p className="text-[15px] leading-[22px] text-[rgba(255,255,255,0.72)]">
-              当前已就绪空间购物实验环境，请返回应用桌面或直接打开「空间购」。
+              {`当前已就绪空间购物实验环境，请返回应用桌面或直接打开「${brandName}」。`}
             </p>
             <div className="flex items-center gap-[12px]">
               <button
@@ -571,7 +586,7 @@ export function VisionHomeView({
                 onClick={() => onLaunchShoppingApp(false)}
                 className="cursor-pointer rounded-[100px] bg-[#ff6842] px-[22px] py-[10px] text-[15px] font-medium text-white transition-all duration-150 hover:brightness-105 active:scale-[0.97]"
               >
-                打开空间购
+                {`打开${brandName}`}
               </button>
             </div>
           </div>

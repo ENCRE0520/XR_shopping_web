@@ -59,6 +59,28 @@ const HEAD_FOLLOW_MAX_PITCH_RAD = THREE.MathUtils.degToRad(1.5);
 const ZOOM_MIN = 1.0;
 const ZOOM_MAX = 1.85;
 
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+/** 右键绕桌面中心公转的安全角度范围（弧度），防止穿墙或穿透桌面/顶棚 */
+function getDeskOrbitBoundsRad(cameraView: CameraViewMode): {
+  maxAzimuth: number;
+  minElevation: number;
+  maxElevation: number;
+} {
+  if (cameraView === 'tabletop') {
+    return {
+      maxAzimuth: THREE.MathUtils.degToRad(55),
+      minElevation: THREE.MathUtils.degToRad(-13),
+      maxElevation: THREE.MathUtils.degToRad(34),
+    };
+  }
+  return {
+    maxAzimuth: THREE.MathUtils.degToRad(32),
+    minElevation: THREE.MathUtils.degToRad(-6),
+    maxElevation: THREE.MathUtils.degToRad(24),
+  };
+}
+
 /**
  * 根据当前光学变焦倍率与画幅纵横比，动态计算四向安全转向限位（弧度）：
  * - 1.0x 原始焦距下严格使用机位预设的防穿帮限位；
@@ -92,6 +114,8 @@ function computeDynamicViewBoundsRad(
 interface FirstPersonInputState {
   targetDragYaw: number;
   targetDragPitch: number;
+  targetOrbitAzimuth: number;
+  targetOrbitElevation: number;
   targetZoom: number;
   isDragging: boolean;
 }
@@ -1052,10 +1076,15 @@ function SpatialCameraRig({
   const baseYawRef = useRef(presetGoal.yaw);
   const basePitchRef = useRef(presetGoal.pitch);
 
-  // 当前平滑后的用户拖拽旋转角与光学变焦倍率
+  // 当前平滑后的用户左键原地视角旋转角、右键绕桌面中心公转角与光学变焦倍率
   const smoothDragYawRef = useRef(0);
   const smoothDragPitchRef = useRef(0);
+  const smoothOrbitAzimuthRef = useRef(0);
+  const smoothOrbitElevationRef = useRef(0);
   const smoothZoomRef = useRef(1);
+
+  // 桌面中心公转枢轴点（茶几焦点中心）
+  const deskPivotRef = useRef(new THREE.Vector3(...TABLETOP_CAMERA_PRESET.target));
 
   // 鼠标轻微转头跟随状态
   const pointerTargetRef = useRef({ x: 0, y: 0 });
@@ -1064,7 +1093,12 @@ function SpatialCameraRig({
   // 复用临时矩阵与向量，零 GC 分配
   const baseEulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
   const baseQuatRef = useRef(new THREE.Quaternion());
-  const baseForwardRef = useRef(new THREE.Vector3());
+  const orbitYawQuatRef = useRef(new THREE.Quaternion());
+  const orbitPitchQuatRef = useRef(new THREE.Quaternion());
+  const totalOrbitQuatRef = useRef(new THREE.Quaternion());
+  const orbitedRightRef = useRef(new THREE.Vector3());
+  const orbitedBaseQuatRef = useRef(new THREE.Quaternion());
+  const orbitedBaseEulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
   const renderCameraEulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
   const renderCameraQuatRef = useRef(new THREE.Quaternion());
   const camPosRef = useRef(new THREE.Vector3());
@@ -1125,7 +1159,7 @@ function SpatialCameraRig({
 
   useEffect(() => {
     invalidate();
-  }, [activePreset, cameraView, headFollow, invalidate, lockCamera, resetSignal]);
+  }, [activePreset, cameraView, headFollow, invalidate, keepUiFlat, lockCamera, resetSignal]);
 
   // 首次初始化固定 FOV 与基础位姿；切换机位时将用户拖拽/推拉平滑归零，过渡到新机位
   useEffect(() => {
@@ -1149,6 +1183,8 @@ function SpatialCameraRig({
       lastViewRef.current = cameraView;
       inputRef.current.targetDragYaw = 0;
       inputRef.current.targetDragPitch = 0;
+      inputRef.current.targetOrbitAzimuth = 0;
+      inputRef.current.targetOrbitElevation = 0;
       inputRef.current.targetZoom = 1;
     }
     invalidate();
@@ -1203,12 +1239,16 @@ function SpatialCameraRig({
     if (lockCamera) {
       inputRef.current.targetDragYaw = 0;
       inputRef.current.targetDragPitch = 0;
+      inputRef.current.targetOrbitAzimuth = 0;
+      inputRef.current.targetOrbitElevation = 0;
       inputRef.current.targetZoom = 1;
     }
 
-    // 2. 平滑阻尼用户的原地拖拽旋转（以摄像机起点为中心）与光学变焦倍率
+    // 2. 平滑阻尼用户的左键原地拖拽旋转、右键绕桌面中心公转与光学变焦倍率
     const goalDragYaw = lockCamera ? 0 : inputRef.current.targetDragYaw;
     const goalDragPitch = lockCamera ? 0 : inputRef.current.targetDragPitch;
+    const goalOrbitAzimuth = lockCamera ? 0 : inputRef.current.targetOrbitAzimuth;
+    const goalOrbitElevation = lockCamera ? 0 : inputRef.current.targetOrbitElevation;
     const goalZoom = lockCamera ? 1 : inputRef.current.targetZoom;
 
     if (Math.abs(smoothDragYawRef.current - goalDragYaw) < 1e-5) {
@@ -1236,6 +1276,36 @@ function SpatialCameraRig({
       );
       if (Math.abs(smoothDragPitchRef.current - goalDragPitch) < 1e-5) {
         smoothDragPitchRef.current = goalDragPitch;
+      } else {
+        isMoving = true;
+      }
+    }
+
+    if (Math.abs(smoothOrbitAzimuthRef.current - goalOrbitAzimuth) < 1e-5) {
+      smoothOrbitAzimuthRef.current = goalOrbitAzimuth;
+    } else {
+      smoothOrbitAzimuthRef.current = THREE.MathUtils.lerp(
+        smoothOrbitAzimuthRef.current,
+        goalOrbitAzimuth,
+        inputAlpha
+      );
+      if (Math.abs(smoothOrbitAzimuthRef.current - goalOrbitAzimuth) < 1e-5) {
+        smoothOrbitAzimuthRef.current = goalOrbitAzimuth;
+      } else {
+        isMoving = true;
+      }
+    }
+
+    if (Math.abs(smoothOrbitElevationRef.current - goalOrbitElevation) < 1e-5) {
+      smoothOrbitElevationRef.current = goalOrbitElevation;
+    } else {
+      smoothOrbitElevationRef.current = THREE.MathUtils.lerp(
+        smoothOrbitElevationRef.current,
+        goalOrbitElevation,
+        inputAlpha
+      );
+      if (Math.abs(smoothOrbitElevationRef.current - goalOrbitElevation) < 1e-5) {
+        smoothOrbitElevationRef.current = goalOrbitElevation;
       } else {
         isMoving = true;
       }
@@ -1288,13 +1358,40 @@ function SpatialCameraRig({
       }
     }
 
-    // 4. 计算当前机位基准方向与摄像机空间位置
+    // 4. 计算当前机位基准方向，并叠加右键以桌面中心为枢轴的公转（同时改变相机位置与朝向）
     baseEulerRef.current.set(basePitchRef.current, baseYawRef.current, 0, 'YXZ');
     baseQuatRef.current.setFromEuler(baseEulerRef.current);
-    baseForwardRef.current.set(0, 0, -1).applyQuaternion(baseQuatRef.current);
-    camPosRef.current.copy(basePosRef.current);
 
-    // 5. 计算随当前变焦倍率动态收放的四向安全角度限位（同时约束拖拽与「跟随」，防止露出房间裁剪缺口）
+    const orbitAzimuth = smoothOrbitAzimuthRef.current;
+    const orbitElevation = smoothOrbitElevationRef.current;
+    if (Math.abs(orbitAzimuth) > 1e-6 || Math.abs(orbitElevation) > 1e-6) {
+      orbitYawQuatRef.current.setFromAxisAngle(WORLD_UP, orbitAzimuth);
+      orbitedRightRef.current
+        .set(1, 0, 0)
+        .applyQuaternion(baseQuatRef.current)
+        .applyQuaternion(orbitYawQuatRef.current);
+      orbitedRightRef.current.y = 0;
+      if (orbitedRightRef.current.lengthSq() < 1e-6) {
+        orbitedRightRef.current.set(0, 0, 1);
+      } else {
+        orbitedRightRef.current.normalize();
+      }
+      orbitPitchQuatRef.current.setFromAxisAngle(orbitedRightRef.current, -orbitElevation);
+      totalOrbitQuatRef.current.copy(orbitPitchQuatRef.current).multiply(orbitYawQuatRef.current);
+
+      camPosRef.current
+        .copy(basePosRef.current)
+        .sub(deskPivotRef.current)
+        .applyQuaternion(totalOrbitQuatRef.current)
+        .add(deskPivotRef.current);
+      orbitedBaseQuatRef.current.copy(totalOrbitQuatRef.current).multiply(baseQuatRef.current);
+      orbitedBaseEulerRef.current.setFromQuaternion(orbitedBaseQuatRef.current, 'YXZ');
+    } else {
+      camPosRef.current.copy(basePosRef.current);
+      orbitedBaseEulerRef.current.set(basePitchRef.current, baseYawRef.current, 0, 'YXZ');
+    }
+
+    // 5. 计算随当前变焦倍率动态收放的四向安全角度限位（同时约束左键原地转向与「跟随」，防止露出房间裁剪缺口）
     const currentZoom = smoothZoomRef.current;
     const aspect = size.width / Math.max(size.height, 1);
     const bounds = computeDynamicViewBoundsRad(
@@ -1335,8 +1432,8 @@ function SpatialCameraRig({
       bounds.minPitch,
       bounds.maxPitch
     );
-    const finalYaw = baseYawRef.current + clampedOffsetYaw;
-    const finalPitch = basePitchRef.current + clampedOffsetPitch;
+    const finalYaw = orbitedBaseEulerRef.current.y + clampedOffsetYaw;
+    const finalPitch = orbitedBaseEulerRef.current.x + clampedOffsetPitch;
     renderCameraEulerRef.current.set(finalPitch, finalYaw, 0, 'YXZ');
     renderCameraQuatRef.current.setFromEuler(renderCameraEulerRef.current);
 
@@ -1365,7 +1462,6 @@ function SpatialCameraRig({
 
       const isOverviewNeutral =
         keepUiFlat ||
-        cameraView === 'tabletop' ||
         (Math.abs(currentZoom - 1) < 1e-4 &&
           camPosRef.current.distanceToSquared(uiWorldAnchor.overviewPos) < 1e-6 &&
           1 - Math.abs(renderCameraQuatRef.current.dot(uiWorldAnchor.overviewQuat)) < 1e-7);
@@ -1587,11 +1683,19 @@ export function ThreeStage({
   const inputRef = useRef<FirstPersonInputState>({
     targetDragYaw: 0,
     targetDragPitch: 0,
+    targetOrbitAzimuth: 0,
+    targetOrbitElevation: 0,
     targetZoom: 1,
     isDragging: false,
   });
-  const dragPointerRef = useRef<{ pointerId: number | null; lastX: number; lastY: number }>({
+  const dragPointerRef = useRef<{
+    pointerId: number | null;
+    dragMode: 'look' | 'orbit' | 'model-center' | 'model-tabletop' | null;
+    lastX: number;
+    lastY: number;
+  }>({
     pointerId: null,
+    dragMode: null,
     lastX: 0,
     lastY: 0,
   });
@@ -1742,17 +1846,34 @@ export function ThreeStage({
   }, [sceneMeta.camera, cameraView]);
 
   // 拖拽手势：
-  // - 桌面 3D 查看模式：镜头与客厅场景保持完全静止，拖拽原地旋转台灯模型；
-  // - 居中 3D 展示模式：顺滑旋转页面中央台灯（360° 水平旋转 + 俯仰倾角）；
-  // - 客厅预览模式：第一人称原地环顾客厅。
+  // - 桌面 3D 查看模式：镜头与客厅场景保持完全静止，左键拖拽原地旋转台灯模型；
+  // - 居中 3D 展示模式：左键拖拽顺滑旋转页面中央台灯（360° 水平旋转 + 俯仰倾角）；
+  // - 客厅/桌面预览模式：
+  //   - 左键拖拽：第一人称原地调整相机视角（相机位置不变）；
+  //   - 右键拖拽：以桌面中心为圆心公转调整相机位置与观察角度。
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || isScalingBoundsRef.current) return;
+    if (isScalingBoundsRef.current) return;
+    let dragMode: 'look' | 'orbit' | 'model-center' | 'model-tabletop' | null = null;
+    if (e.button === 0) {
+      if (isCenterModelInspect) {
+        dragMode = 'model-center';
+      } else if (isTabletopModelInspect) {
+        dragMode = 'model-tabletop';
+      } else {
+        dragMode = 'look';
+      }
+    } else if (e.button === 2 && !isModelInspect) {
+      dragMode = 'orbit';
+    }
+    if (!dragMode) return;
+
     dragPointerRef.current = {
       pointerId: e.pointerId,
+      dragMode,
       lastX: e.clientX,
       lastY: e.clientY,
     };
-    if (!isModelInspect) {
+    if (dragMode === 'look' || dragMode === 'orbit') {
       inputRef.current.isDragging = true;
     }
     setIsDraggingUi(true);
@@ -1766,7 +1887,8 @@ export function ThreeStage({
     dragPointerRef.current.lastX = e.clientX;
     dragPointerRef.current.lastY = e.clientY;
 
-    if (isCenterModelInspect) {
+    const mode = dragPointerRef.current.dragMode;
+    if (mode === 'model-center') {
       centerGestureRef.current.targetYaw += dx * 0.0085;
       centerGestureRef.current.targetPitch = THREE.MathUtils.clamp(
         centerGestureRef.current.targetPitch + dy * 0.007,
@@ -1777,37 +1899,57 @@ export function ThreeStage({
       return;
     }
 
-    if (isTabletopModelInspect) {
+    if (mode === 'model-tabletop') {
       centerGestureRef.current.targetYaw += dx * 0.0085;
       schedulePointerRender();
       return;
     }
 
-    const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
-    const bounds = computeDynamicViewBoundsRad(
-      activePreset.viewBounds,
-      activePreset.fov,
-      aspect,
-      inputRef.current.targetZoom
-    );
+    if (mode === 'orbit') {
+      const orbitBounds = getDeskOrbitBoundsRad(cameraView);
+      const orbitSensitivity = 0.0042;
+      inputRef.current.targetOrbitAzimuth = THREE.MathUtils.clamp(
+        inputRef.current.targetOrbitAzimuth - dx * orbitSensitivity,
+        -orbitBounds.maxAzimuth,
+        orbitBounds.maxAzimuth
+      );
+      inputRef.current.targetOrbitElevation = THREE.MathUtils.clamp(
+        inputRef.current.targetOrbitElevation + dy * orbitSensitivity,
+        orbitBounds.minElevation,
+        orbitBounds.maxElevation
+      );
+      schedulePointerRender();
+      return;
+    }
 
-    const sensitivity = 0.0022;
-    inputRef.current.targetDragYaw = THREE.MathUtils.clamp(
-      inputRef.current.targetDragYaw + dx * sensitivity,
-      bounds.minYaw,
-      bounds.maxYaw
-    );
-    inputRef.current.targetDragPitch = THREE.MathUtils.clamp(
-      inputRef.current.targetDragPitch + dy * sensitivity,
-      bounds.minPitch,
-      bounds.maxPitch
-    );
-    schedulePointerRender();
+    if (mode === 'look') {
+      const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+      const bounds = computeDynamicViewBoundsRad(
+        activePreset.viewBounds,
+        activePreset.fov,
+        aspect,
+        inputRef.current.targetZoom
+      );
+
+      const sensitivity = 0.0022;
+      inputRef.current.targetDragYaw = THREE.MathUtils.clamp(
+        inputRef.current.targetDragYaw + dx * sensitivity,
+        bounds.minYaw,
+        bounds.maxYaw
+      );
+      inputRef.current.targetDragPitch = THREE.MathUtils.clamp(
+        inputRef.current.targetDragPitch + dy * sensitivity,
+        bounds.minPitch,
+        bounds.maxPitch
+      );
+      schedulePointerRender();
+    }
   };
 
   const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (dragPointerRef.current.pointerId !== e.pointerId) return;
     dragPointerRef.current.pointerId = null;
+    dragPointerRef.current.dragMode = null;
     inputRef.current.isDragging = false;
     setIsDraggingUi(false);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -1820,7 +1962,7 @@ export function ThreeStage({
     requestRender();
   };
 
-  // 双击背景空白处平滑复位当前机位或台灯旋转姿态
+  // 双击背景空白处平滑复位当前机位（含原地视角与绕桌公转）或台灯旋转姿态
   const handleDoubleClick = () => {
     if (isModelInspect) {
       centerGestureRef.current.targetYaw = 0;
@@ -1831,6 +1973,8 @@ export function ThreeStage({
     }
     inputRef.current.targetDragYaw = 0;
     inputRef.current.targetDragPitch = 0;
+    inputRef.current.targetOrbitAzimuth = 0;
+    inputRef.current.targetOrbitElevation = 0;
     inputRef.current.targetZoom = 1;
     requestRender();
   };
@@ -1890,6 +2034,7 @@ export function ThreeStage({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onDoubleClick={handleDoubleClick}
+      onContextMenu={(e) => e.preventDefault()}
       className={`fixed inset-0 z-0 h-full w-full touch-none bg-white ${
         isDraggingUi ? 'cursor-grabbing' : 'cursor-grab'
       }`}

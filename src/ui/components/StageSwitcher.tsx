@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import type { MouseEvent } from 'react';
+import {
+  AUTO_DEMO_DURATION_MS,
+  AUTO_DEMO_PHASES,
+  resolveAutoDemoStatus,
+} from '../../config/autoDemoTimeline';
 import {
   CAMERA_VIEW_OPTIONS,
-  STAGE_SCENE_OPTIONS,
+  EXPERIMENT_VIDEO_PRESETS,
+  resolveExperimentVideoPreset,
   type CameraViewMode,
   type ExperimentPolarity,
+  type ExperimentVideoId,
   type NegativeDimensionsState,
+  type PlatformBrand,
   type StageMode,
 } from '../../config/stageConfig';
 
@@ -14,222 +22,208 @@ interface StageSwitcherProps {
   headFollow: boolean;
   polarity: ExperimentPolarity;
   negativeDimensions: NegativeDimensionsState;
+  brand: PlatformBrand;
   onChangeMode: (nextMode: StageMode) => void;
   onChangeCameraView: (nextView: CameraViewMode) => void;
   onToggleHeadFollow: () => void;
   onChangePolarity: (nextPolarity: ExperimentPolarity) => void;
   onToggleNegativeDimension: (key: keyof NegativeDimensionsState) => void;
+  onApplyNegativeDimensions: (nextDimensions: NegativeDimensionsState) => void;
+  onChangeBrand: (nextBrand: PlatformBrand) => void;
   onReplaySplashAd: () => void;
   isAutoDemoRunning?: boolean;
+  isWaitingAutoDemoScene?: boolean;
   autoDemoProgressSec?: number;
   onToggleAutoDemo?: () => void;
 }
 
-const DIMENSION_LABELS: ReadonlyArray<{
-  key: keyof NegativeDimensionsState;
+const STAGE_MODE_BUTTONS: ReadonlyArray<{
+  id: StageMode;
   label: string;
-  title: string;
 }> = [
-  { key: 'vd', label: 'VD', title: '开关 1：3D 视觉失真' },
-  { key: 'io', label: 'IO', title: '开关 2：交互阻碍（开屏与弹窗）' },
-  { key: 'di', label: 'DI', title: '开关 3：决策诱导与藏条款' },
+  { id: 'high', label: '高质量 3D' },
+  { id: 'low', label: '低质量 3D' },
+  { id: 'image', label: '静图' },
 ];
 
+/** 对齐问卷 8 段视频的默认平台名平衡映射 */
+const VIDEO_DEFAULT_BRAND: Record<ExperimentVideoId, PlatformBrand> = {
+  V1: 'A',
+  V2: 'B',
+  V3: 'B',
+  V4: 'A',
+  V5: 'B',
+  V6: 'A',
+  V7: 'A',
+  V8: 'B',
+};
+
 /**
- * 左下角隐藏式背景、机位与正负向实验模式切换控件
- * - 默认完全透明隐藏，仅当鼠标移入左下角区域（或键盘聚焦）时浮现；
- * - 紧凑分段胶囊设计，支持切换「高质 / 低质 / 静图」、「全景 / 桌面」、「跟随」与「正向 / 负向」（含 VD/IO/DI 子维度与重播开屏）。
+ * 底部隐藏式双容器调试条（默认隐藏，悬停对应角落显示）：
+ * - 左下角：基础场景与镜头调试（高质量 3D / 低质量 3D / 静图、全景 / 桌面、镜头跟随鼠标）
+ * - 右下角：独立自动演示容器（直接选择问卷视频1–视频8编号并启停演示）
  */
 export function StageSwitcher({
   mode,
   cameraView,
   headFollow,
-  polarity,
   negativeDimensions,
   onChangeMode,
   onChangeCameraView,
   onToggleHeadFollow,
-  onChangePolarity,
-  onToggleNegativeDimension,
-  onReplaySplashAd,
+  onApplyNegativeDimensions,
+  onChangeBrand,
   isAutoDemoRunning = false,
+  isWaitingAutoDemoScene = false,
   autoDemoProgressSec = 0,
   onToggleAutoDemo,
 }: StageSwitcherProps) {
   const is3D = mode !== 'image';
-  const [showSubControls, setShowSubControls] = useState(false);
+  const activePreset = resolveExperimentVideoPreset(negativeDimensions);
+  const elapsedMs = Math.max(0, Math.min(AUTO_DEMO_DURATION_MS, autoDemoProgressSec * 1000));
+  const demoStatus = resolveAutoDemoStatus(elapsedMs, negativeDimensions.io);
+  const currentPhase = AUTO_DEMO_PHASES[demoStatus.phaseIndex - 1];
+  const totalSec = Math.round(AUTO_DEMO_DURATION_MS / 1000);
+  const displaySec = Math.min(totalSec, Math.max(0, Math.floor(autoDemoProgressSec)));
+
+  const handleSelectVideoPreset = (presetId: ExperimentVideoId) => {
+    const target = EXPERIMENT_VIDEO_PRESETS.find((item) => item.id === presetId);
+    if (!target) return;
+    onApplyNegativeDimensions(target.dimensions);
+    onChangeBrand(VIDEO_DEFAULT_BRAND[presetId]);
+  };
+
+  const handleClickAutoDemo = (e: MouseEvent<HTMLButtonElement>) => {
+    if (!onToggleAutoDemo) return;
+    if (!isAutoDemoRunning) {
+      e.currentTarget.blur();
+    }
+    onToggleAutoDemo();
+  };
 
   return (
-    <div
-      className="group fixed bottom-0 left-0 z-30 flex flex-col items-start gap-1.5 p-3"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      {/* 可折叠的负向单维度开关与重播开屏子胶囊（仅展开时显示，随左下角悬停显隐） */}
-      {showSubControls && (
+    <>
+      {/* 左下角：基础场景与镜头调试 */}
+      <div
+        className="group pointer-events-none fixed bottom-0 left-0 z-30 p-3"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <div
           role="group"
-          aria-label="负向实验子维度控制"
-          className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/20 bg-black/45 p-0.5 shadow-[0_6px_20px_rgba(0,0,0,0.35)] backdrop-blur-xl opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 focus-within:opacity-100"
+          aria-label="基础场景与镜头调试"
+          className="pointer-events-auto flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-white/20 bg-black/65 p-0.5 opacity-0 shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-xl transition-opacity duration-200 ease-out group-hover:opacity-100"
         >
-          {DIMENSION_LABELS.map((item) => {
-            const active = negativeDimensions[item.key];
+          {STAGE_MODE_BUTTONS.map((option) => {
+            const active = option.id === mode;
             return (
               <button
-                key={item.key}
+                key={option.id}
                 type="button"
-                title={item.title}
-                onClick={() => onToggleNegativeDimension(item.key)}
+                onClick={() => onChangeMode(option.id)}
                 aria-pressed={active}
-                className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
+                className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none transition-colors duration-150 ${
                   active
-                    ? 'bg-white/25 font-medium text-white shadow-xs'
-                    : 'text-white/65 hover:bg-white/10 hover:text-white'
+                    ? 'bg-white/25 font-medium text-white'
+                    : 'text-white/60 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                {item.label}
+                {option.label}
               </button>
             );
           })}
 
-          <span aria-hidden="true" className="mx-1 h-3 w-px bg-white/20" />
+          <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-white/20" />
+
+          {CAMERA_VIEW_OPTIONS.map((option) => {
+            const active = is3D && option.id === cameraView;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => onChangeCameraView(option.id)}
+                aria-pressed={active}
+                className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none transition-colors duration-150 ${
+                  active
+                    ? 'bg-white/25 font-medium text-white'
+                    : 'text-white/60 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+
+          <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-white/20" />
 
           <button
             type="button"
-            onClick={onReplaySplashAd}
-            className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide text-white/80 transition-colors duration-150 hover:bg-white/10 hover:text-white"
+            onClick={onToggleHeadFollow}
+            aria-pressed={is3D && headFollow}
+            className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none transition-colors duration-150 ${
+              is3D && headFollow
+                ? 'bg-white/25 font-medium text-white'
+                : 'text-white/60 hover:bg-white/10 hover:text-white'
+            }`}
           >
-            重播开屏
+            镜头跟随鼠标
           </button>
         </div>
-      )}
+      </div>
 
-      <div
-        role="group"
-        aria-label="背景场景与实验模式切换"
-        className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/20 bg-black/45 p-0.5 shadow-[0_6px_20px_rgba(0,0,0,0.35)] backdrop-blur-xl opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 focus-within:opacity-100"
-      >
-        {STAGE_SCENE_OPTIONS.map((option) => {
-          const isActive = option.id === mode;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => onChangeMode(option.id)}
-              aria-pressed={isActive}
-              className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-                isActive
-                  ? 'bg-white/25 font-medium text-white shadow-xs'
-                  : 'text-white/65 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-
-        <span aria-hidden="true" className="mx-1 h-3 w-px bg-white/20" />
-
-        {CAMERA_VIEW_OPTIONS.map((option) => {
-          const isActive = is3D && option.id === cameraView;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => onChangeCameraView(option.id)}
-              aria-pressed={isActive}
-              className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-                isActive
-                  ? 'bg-white/25 font-medium text-white shadow-xs'
-                  : 'text-white/65 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-
-        <span aria-hidden="true" className="mx-1 h-3 w-px bg-white/20" />
-
-        <button
-          type="button"
-          onClick={onToggleHeadFollow}
-          aria-pressed={is3D && headFollow}
-          className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-            is3D && headFollow
-              ? 'bg-white/25 font-medium text-white shadow-xs'
-              : 'text-white/65 hover:bg-white/10 hover:text-white'
-          }`}
+      {/* 右下角：独立自动演示容器（直接选择视频1–视频8编号） */}
+      {onToggleAutoDemo && (
+        <div
+          className="group pointer-events-none fixed bottom-0 right-0 z-30 p-3"
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          跟随
-        </button>
+          <div
+            role="group"
+            aria-label="自动演示控制"
+            className="pointer-events-auto flex flex-nowrap items-center gap-0.5 whitespace-nowrap rounded-full border border-white/20 bg-black/65 p-0.5 opacity-0 shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-xl transition-opacity duration-200 ease-out group-hover:opacity-100"
+          >
+            {EXPERIMENT_VIDEO_PRESETS.map((item) => {
+              const active = item.id === activePreset.id;
+              const label = `视频${item.id.slice(1)}`;
+              const defaultBrandName = VIDEO_DEFAULT_BRAND[item.id] === 'A' ? '平台A' : '平台B';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectVideoPreset(item.id)}
+                  aria-pressed={active}
+                  title={`${label}：${defaultBrandName} · ${item.shortLabel}`}
+                  className={`shrink-0 cursor-pointer rounded-full px-2 py-1 text-[11px] leading-none transition-colors duration-150 ${
+                    active
+                      ? 'bg-white/25 font-medium text-white'
+                      : 'text-white/60 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
 
-        <span aria-hidden="true" className="mx-1 h-3 w-px bg-white/20" />
+            <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-white/20" />
 
-        <button
-          type="button"
-          onClick={() => onChangePolarity('positive')}
-          aria-pressed={polarity === 'positive'}
-          className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-            polarity === 'positive'
-              ? 'bg-white/25 font-medium text-white shadow-xs'
-              : 'text-white/65 hover:bg-white/10 hover:text-white'
-          }`}
-        >
-          正向
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onChangePolarity('negative')}
-          aria-pressed={polarity === 'negative'}
-          className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-            polarity === 'negative'
-              ? 'bg-white/25 font-medium text-white shadow-xs'
-              : 'text-white/65 hover:bg-white/10 hover:text-white'
-          }`}
-        >
-          负向
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowSubControls((prev) => !prev)}
-          aria-expanded={showSubControls}
-          aria-label="展开或收起负向子维度开关"
-          className={`cursor-pointer rounded-full px-2 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-            showSubControls
-              ? 'bg-white/20 font-medium text-white'
-              : 'text-white/55 hover:bg-white/10 hover:text-white'
-          }`}
-        >
-          子项
-        </button>
-
-        {onToggleAutoDemo && (
-          <>
-            <span aria-hidden="true" className="mx-1 h-3 w-px bg-white/20" />
             <button
               type="button"
-              onClick={onToggleAutoDemo}
+              onClick={handleClickAutoDemo}
               aria-pressed={isAutoDemoRunning}
-              title={
+              className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none transition-colors duration-150 ${
                 isAutoDemoRunning
-                  ? '停止 46 秒自动录屏演示（或按 Esc 退出）'
-                  : '一键播放 46 秒标准化自动演示（确保 8 组正交录屏节奏完全一致）'
-              }
-              className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
-                isAutoDemoRunning
-                  ? 'bg-white/25 font-medium text-white shadow-xs'
-                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+                  ? 'bg-[#ff6842] font-medium text-white'
+                  : 'bg-white/12 font-medium text-white hover:bg-white/22'
               }`}
             >
               {isAutoDemoRunning
-                ? `停止 ${Math.min(46, Math.max(0, Math.round(autoDemoProgressSec)))}s`
+                ? isWaitingAutoDemoScene
+                  ? '停止演示 · 加载中'
+                  : `停止演示 · ${currentPhase.shortLabel} ${displaySec}秒`
                 : '自动演示'}
             </button>
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

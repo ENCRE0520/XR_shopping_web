@@ -16,6 +16,7 @@ interface PromoCouponModalProps {
   variant?: CouponModalVariant;
   modalPhase?: ModalPresencePhase;
   product?: ProductItem;
+  isCloseHighlighted?: boolean;
   onClaimAll: () => void;
   onDismiss: () => void;
   ctaSubtitle?: string;
@@ -423,6 +424,7 @@ function CheckoutEntryBody() {
 export function PromoCouponModal({
   variant = '3d-preview',
   modalPhase = 'entered',
+  isCloseHighlighted = false,
   onClaimAll,
   onDismiss,
   ctaSubtitle,
@@ -553,22 +555,37 @@ export function PromoCouponModal({
           </div>
         </div>
 
-        {/* 底部外部弱化圆形关闭按钮（24×24） */}
+        {/* 底部外部弱化圆形关闭按钮（24×24），支持自动演示关闭前的按压高亮与光圈反馈 */}
         <button
           type="button"
           aria-label="关闭活动推广弹窗"
           data-node-id={config.closeNodeId}
+          data-close-highlighted={isCloseHighlighted ? 'true' : undefined}
           onClick={onDismiss}
           style={{
             opacity: isHiddenPhase ? 0 : 1,
-            ...(isHiddenPhase ? { transform: 'scale(0.8)' } : {}),
+            ...(isHiddenPhase
+              ? { transform: 'scale(0.8)' }
+              : isCloseHighlighted
+                ? { transform: 'scale(0.88)' }
+                : {}),
             transition: isExiting
               ? 'opacity 120ms ease-out, transform 150ms ease-out'
-              : 'opacity 180ms ease-out 75ms, transform 220ms cubic-bezier(0.16, 1, 0.3, 1) 75ms, background-color 150ms ease',
+              : 'opacity 180ms ease-out 75ms, transform 160ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease',
           }}
-          className="absolute left-[228px] top-[650px] flex size-[24px] cursor-pointer items-center justify-center rounded-full border-[0.75px] border-[rgba(255,255,255,0.22)] bg-[rgba(255,255,255,0.12)] text-[rgba(255,255,255,0.88)] hover:bg-[rgba(255,255,255,0.24)] active:scale-90"
+          className={`absolute left-[228px] top-[650px] flex size-[24px] cursor-pointer items-center justify-center rounded-full border-[0.75px] active:scale-90 ${
+            isCloseHighlighted
+              ? 'border-[rgba(255,255,255,0.92)] bg-[rgba(255,255,255,0.42)] text-white shadow-[0_0_0_5px_rgba(255,255,255,0.26)]'
+              : 'border-[rgba(255,255,255,0.22)] bg-[rgba(255,255,255,0.12)] text-[rgba(255,255,255,0.88)] hover:bg-[rgba(255,255,255,0.24)]'
+          }`}
         >
-          <IconXmark className="size-[10px]" strokeWidth={2.2} />
+          {isCloseHighlighted && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -inset-[5px] animate-ping rounded-full border-[1.5px] border-white/80"
+            />
+          )}
+          <IconXmark className="relative z-10 size-[10px]" strokeWidth={2.2} />
         </button>
       </div>
     </div>
