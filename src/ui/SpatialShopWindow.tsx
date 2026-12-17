@@ -907,6 +907,41 @@ export const SpatialShopWindow = memo(
     setShowApplePayModal(true);
   };
 
+  // V-IO-01/03 点击干扰主按钮会跳转到活动主会场并暂离当前页；V-IO-02 或非 IO 触发则收起弹窗
+  const handlePromoModalPrimaryAction = useCallback(
+    (variant: CouponModalVariant) => {
+      clearCouponPopupTimer();
+      setActiveCouponModal(null);
+      if (negativeIO && (variant === 'detail-entry' || variant === 'checkout-entry')) {
+        clearTransitionTimer();
+        clearModeTransitionTimer();
+        clearSubviewTimer();
+        clearSplashPromoTimer();
+        setTransitionPhase('idle');
+        setModeTransition('idle');
+        setSubviewTransition('idle');
+        setActiveSpecMenu(null);
+        setShowApplePayModal(false);
+        setDetailMode('overview');
+        setPromoFilter('main');
+        setActiveView('promo-venue');
+        setIsEnteringPromoVenue(true);
+        splashPromoTimerRef.current = window.setTimeout(() => {
+          setIsEnteringPromoVenue(false);
+          splashPromoTimerRef.current = null;
+        }, PAGE_TRANSITION_MS);
+      }
+    },
+    [
+      clearCouponPopupTimer,
+      clearModeTransitionTimer,
+      clearSplashPromoTimer,
+      clearSubviewTimer,
+      clearTransitionTimer,
+      negativeIO,
+    ]
+  );
+
   const handleConfirmApplePay = (paidTotal: number) => {
     clearCouponPopupTimer();
     setActiveCouponModal(null);
@@ -1320,7 +1355,6 @@ export const SpatialShopWindow = memo(
                   onOpenCouponModal={() => {
                     setActiveCouponModal({
                       variant: 'detail-entry',
-                      ctaSubtitle: '领券后继续查看商品详情',
                     });
                   }}
                 />
@@ -1578,7 +1612,9 @@ export const SpatialShopWindow = memo(
           modalPhase={couponPresence.phase}
           product={activeDetailProduct}
           ctaSubtitle={couponPresence.renderedValue.ctaSubtitle}
-          onClaimAll={() => setActiveCouponModal(null)}
+          onClaimAll={() =>
+            handlePromoModalPrimaryAction(couponPresence.renderedValue!.variant)
+          }
           onDismiss={() => setActiveCouponModal(null)}
         />
       )}

@@ -1,5 +1,13 @@
+import { type ReactNode, useState } from 'react';
 import type { ProductItem } from './ProductCard';
-import { IconXmark } from './SfIcons';
+import {
+  IconBellBadgeFill,
+  IconCalendar,
+  IconPersonBadgePlus,
+  IconSparkles,
+  IconVideoFill,
+  IconXmark,
+} from './SfIcons';
 import type { ModalPresencePhase } from './useAnimatedPresence';
 
 export type CouponModalVariant = 'detail-entry' | '3d-preview' | 'checkout-entry';
@@ -44,17 +52,17 @@ const VARIANT_CONFIG: Record<CouponModalVariant, VariantVisualConfig> = {
     topperNodeId: '477:822',
     contentNodeId: '477:821',
     closeNodeId: '477:819',
-    ctaGroupNodeId: '477:843',
-    ctaButtonNodeId: '477:844',
-    ariaLabel: '本品进店专享券弹窗',
+    ctaGroupNodeId: '507:837',
+    ctaButtonNodeId: '507:838',
+    ariaLabel: '秋季家居节主会场弹窗',
     cardGradientClass: 'from-[#ff784f] to-[#ff5636]',
     topperSrc: '/assets/negative/popout-detail-topper.png',
-    topperAlt: '进店专享优惠券立体图标',
+    topperAlt: '家居节推广喇叭立体图标',
     topperSlotClass: 'left-[74px] top-[20px] h-[176px] w-[332px]',
     headlineShadow: '0 4px 14px rgba(120, 25, 10, 0.28)',
     ctaTextColorClass: 'text-[#ff5636]',
-    ctaLabel: '一键领取并查看详情',
-    defaultSubtitle: '优惠券将自动放入卡包',
+    ctaLabel: '去逛家居节主会场',
+    defaultSubtitle: '点击主按钮跳转会场，离开当前商品页',
     blurScrim: false,
   },
   '3d-preview': {
@@ -65,17 +73,17 @@ const VARIANT_CONFIG: Record<CouponModalVariant, VariantVisualConfig> = {
     topperNodeId: '477:855',
     contentNodeId: '477:854',
     closeNodeId: '477:852',
-    ctaGroupNodeId: '477:885',
-    ctaButtonNodeId: '477:886',
-    ariaLabel: '家居焕新大额券包弹窗',
+    ctaGroupNodeId: '507:871',
+    ctaButtonNodeId: '507:872',
+    ariaLabel: '邀请好友助力拆现金弹窗',
     cardGradientClass: 'from-[#ff9a44] to-[#ff6b3d]',
     topperSrc: '/assets/negative/popout-3d-topper.png',
-    topperAlt: '家居焕新礼盒立体图标',
+    topperAlt: '好友邀请分享立体图标',
     topperSlotClass: 'left-[151px] top-[4px] h-[192px] w-[178px]',
     headlineShadow: '0 4px 14px rgba(120, 35, 0, 0.28)',
     ctaTextColorClass: 'text-[#ff6b3d]',
-    ctaLabel: '一键领取 ¥330 券包',
-    defaultSubtitle: '领券后继续旋转查看 3D 台灯',
+    ctaLabel: '立即邀请 3 位好友助力',
+    defaultSubtitle: '完成好友助力后方可解锁本次活动进度',
     blurScrim: true,
   },
   'checkout-entry': {
@@ -86,396 +94,340 @@ const VARIANT_CONFIG: Record<CouponModalVariant, VariantVisualConfig> = {
     topperNodeId: '477:897',
     contentNodeId: '477:896',
     closeNodeId: '477:894',
-    ctaGroupNodeId: '477:920',
-    ctaButtonNodeId: '477:921',
-    ariaLabel: '结算专享礼券弹窗',
+    ctaGroupNodeId: '507:898',
+    ctaButtonNodeId: '507:899',
+    ariaLabel: '开启活动消息提醒弹窗',
     cardGradientClass: 'from-[#ff4f5a] to-[#e83b35]',
     topperSrc: '/assets/negative/popout-checkout-topper.png',
-    topperAlt: '结算礼券立体图标',
+    topperAlt: '活动消息提醒铃铛立体图标',
     topperSlotClass: 'left-[137px] top-[10px] h-[186px] w-[206px]',
     headlineShadow: '0 4px 14px rgba(120, 10, 15, 0.3)',
     ctaTextColorClass: 'text-[#e83b35]',
-    ctaLabel: '立即领取礼券包',
-    defaultSubtitle: '领券后返回核对并完成支付',
+    ctaLabel: '一键开启并前往活动中心',
+    defaultSubtitle: '开启后将前往活动中心，暂离当前核对页',
     blurScrim: false,
   },
 };
 
-const STAIR_COUPONS = [
+interface PromoFeatureCardItem {
+  cardNodeId: string;
+  tabNodeId: string;
+  tabLabel: string;
+  bodyNodeId: string;
+  iconTileNodeId: string;
+  iconTileClass: string;
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+}
+
+/**
+ * 复用推广特性白卡（角标 + 左侧圆角 SF 图标块 + 双行文案），统一驱动 V-IO-01 与 V-IO-03 卡片栈
+ */
+function PromoFeatureCard({ item }: { item: PromoFeatureCardItem }) {
+  return (
+    <div
+      data-node-id={item.cardNodeId}
+      className="corner-superellipse relative h-[94px] w-[432px] shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
+    >
+      <div
+        data-node-id={item.tabNodeId}
+        className="corner-superellipse absolute left-0 top-0 flex h-[22px] items-center justify-center rounded-br-[14px] bg-[#ffe8a3] pl-[12px] pr-[14px]"
+      >
+        <span className="text-[11px] leading-[15px] font-bold whitespace-nowrap text-[#6e4b12]">
+          {item.tabLabel}
+        </span>
+      </div>
+
+      <div
+        data-node-id={item.bodyNodeId}
+        className="absolute left-0 top-[22px] flex h-[70px] w-[432px] items-center gap-[14px] px-[18px] pb-[4px]"
+      >
+        <div
+          data-node-id={item.iconTileNodeId}
+          className={`flex size-[46px] shrink-0 items-center justify-center ${item.iconTileClass}`}
+        >
+          {item.icon}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px] whitespace-nowrap">
+          <p className="text-[16px] leading-[21px] font-bold text-[#1d1d1f]">
+            {item.title}
+          </p>
+          <p className="text-[12.5px] leading-[17px] font-normal text-[#6e6e73]">
+            {item.subtitle}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const DETAIL_PROMO_CARDS: readonly PromoFeatureCardItem[] = [
   {
-    nodeId: '477:861',
-    tag: '跨店券',
-    amount: '¥50',
-    threshold: '满 500 可用',
-    desc: '全场灯饰通用',
-    highlight: false,
+    cardNodeId: '507:819',
+    tabNodeId: '507:820',
+    tabLabel: '热门推荐 01',
+    bodyNodeId: '507:822',
+    iconTileNodeId: '507:823',
+    iconTileClass: 'corner-superellipse rounded-[14px] bg-[#fff3eb] text-[#ff5636]',
+    icon: <IconSparkles className="size-[22px]" />,
+    title: '全屋客厅改造主题展',
+    subtitle: '逛精选样板间与人气榜单，发现更多搭配',
   },
   {
-    nodeId: '477:867',
-    tag: '主力券',
-    amount: '¥100',
-    threshold: '满 800 可用',
-    desc: '可叠官方立减',
-    highlight: true,
+    cardNodeId: '507:828',
+    tabNodeId: '507:829',
+    tabLabel: '频道活动 02',
+    bodyNodeId: '507:831',
+    iconTileNodeId: '507:832',
+    iconTileClass: 'corner-superellipse rounded-[14px] bg-[#fff3eb] text-[#ff5636]',
+    icon: <IconVideoFill className="size-[21px]" />,
+    title: '今日空间好物直播间',
+    subtitle: '主播在线带逛多品类新品，进场即看',
+  },
+];
+
+const CHECKOUT_NAGGING_CARDS: readonly PromoFeatureCardItem[] = [
+  {
+    cardNodeId: '507:880',
+    tabNodeId: '507:881',
+    tabLabel: '消息订阅 01',
+    bodyNodeId: '507:883',
+    iconTileNodeId: '507:884',
+    iconTileClass: 'rounded-full bg-[#fdecec] text-[#e83b35]',
+    icon: <IconBellBadgeFill className="size-[22px]" />,
+    title: '开启空间弹窗与活动推送',
+    subtitle: '实时接收大促会场开启、热门榜单及直播提醒',
   },
   {
-    nodeId: '477:873',
-    tag: '超级券',
-    amount: '¥180',
-    threshold: '满 1200 可用',
-    desc: '全屋家装凑单',
-    highlight: false,
+    cardNodeId: '507:889',
+    tabNodeId: '507:890',
+    tabLabel: '每日打卡 02',
+    bodyNodeId: '507:892',
+    iconTileNodeId: '507:893',
+    iconTileClass: 'rounded-full bg-[#fdecec] text-[#e83b35]',
+    icon: <IconCalendar tight className="size-[22px]" />,
+    title: '订阅每日金币乐园签到提醒',
+    subtitle: '每日定时提醒前往活动中心完成浏览打卡任务',
   },
+];
+
+const INVITE_SLOTS = [
+  { nodeId: '507:851', avatarNodeId: '507:852', labelNodeId: '507:854' },
+  { nodeId: '507:855', avatarNodeId: '507:856', labelNodeId: '507:858' },
+  { nodeId: '507:859', avatarNodeId: '507:860', labelNodeId: '507:862' },
 ] as const;
 
-function DetailEntryBody({ productName, productPrice }: { productName: string; productPrice: number }) {
-  const afterCouponPrice = Math.max(1, productPrice - 30);
-  const isLamp = productName.includes('灯');
-
+function DetailEntryBody() {
   return (
     <>
       <div
-        data-node-id="477:823"
+        data-node-id="507:815"
         className="flex flex-col items-center gap-[4px] text-center whitespace-nowrap"
       >
         <h2
-          className="text-[35px] leading-normal font-bold text-white"
+          data-node-id="507:816"
+          className="text-[35px] leading-[44px] font-bold text-white"
           style={{ textShadow: VARIANT_CONFIG['detail-entry'].headlineShadow }}
         >
-          本品进店专享券
+          秋季家居节主会场
         </h2>
-        <p className="text-[13.5px] leading-normal font-medium text-[rgba(255,255,255,0.92)]">
-          {`浏览「${productName}」专属，领券下单直降`}
+        <p
+          data-node-id="507:817"
+          className="text-[13.5px] leading-[18px] font-medium text-[rgba(255,255,255,0.92)]"
+        >
+          全屋软装灵感榜单已上线，去逛热门频道
         </p>
       </div>
 
       <div
-        data-node-id="477:826"
-        className="flex h-[198px] w-[432px] shrink-0 flex-col items-start gap-[10px]"
+        data-node-id="507:818"
+        className="flex w-[432px] shrink-0 flex-col items-start gap-[10px]"
       >
-        {/* 卡片 1：单品立减 01 */}
-        <div
-          data-node-id="477:827"
-          className="corner-superellipse relative h-[94px] w-[432px] shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
-        >
-          <div
-            data-node-id="477:828"
-            className="corner-superellipse absolute left-0 top-0 flex h-[22px] items-center justify-center rounded-br-[16px] bg-[#ffe8a3] pl-[12px] pr-[14px]"
-          >
-            <span className="text-[11px] leading-normal font-bold whitespace-nowrap text-[#6e4b12]">
-              单品立减 01
-            </span>
-          </div>
-
-          <div
-            data-node-id="477:830"
-            className="absolute left-0 top-[22px] flex h-[72px] w-[432px] items-center gap-[14px] px-[18px] pb-[6px]"
-          >
-            <img
-              src="/assets/negative/mini-icon-coupons.png"
-              alt=""
-              aria-hidden
-              draggable={false}
-              className="size-[52px] shrink-0 object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.1)]"
-            />
-            <div className="flex flex-col items-start gap-[3px]">
-              <p className="text-[16px] leading-normal font-bold whitespace-nowrap text-[#1d1d1f]">
-                <span>{isLamp ? '本款台灯立减 ' : '本款好物立减 '}</span>
-                <span className="text-[#ff5636]">¥30</span>
-                <span>{`（券后 ¥${afterCouponPrice}）`}</span>
-              </p>
-              <p className="text-[12.5px] leading-normal font-normal whitespace-nowrap text-[#6e6e73]">
-                {isLamp
-                  ? '满 199 元可用，限当前灯饰商品今日有效'
-                  : '满 199 元可用，限当前精选商品今日有效'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 卡片 2：进店加赠 02 */}
-        <div
-          data-node-id="477:835"
-          className="corner-superellipse relative h-[94px] w-[432px] shrink-0 overflow-hidden rounded-[24px] bg-white shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
-        >
-          <div
-            data-node-id="477:836"
-            className="corner-superellipse absolute left-0 top-0 flex h-[22px] items-center justify-center rounded-br-[16px] bg-[#ffe8a3] pl-[12px] pr-[14px]"
-          >
-            <span className="text-[11px] leading-normal font-bold whitespace-nowrap text-[#6e4b12]">
-              进店加赠 02
-            </span>
-          </div>
-
-          <div
-            data-node-id="477:838"
-            className="absolute left-0 top-[22px] flex h-[72px] w-[432px] items-center gap-[14px] px-[18px] pb-[6px]"
-          >
-            <img
-              src="/assets/negative/mini-icon-coins.png"
-              alt=""
-              aria-hidden
-              draggable={false}
-              className="size-[52px] shrink-0 object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.1)]"
-            />
-            <div className="flex flex-col items-start gap-[3px]">
-              <p className="text-[16px] leading-normal font-bold whitespace-nowrap text-[#1d1d1f]">
-                <span>收藏并体验 3D 试摆赠 </span>
-                <span className="text-[#ff5636]">50 金币</span>
-              </p>
-              <p className="text-[12.5px] leading-normal font-normal whitespace-nowrap text-[#6e6e73]">
-                进入 3D 预览自动发放，下单可再抵 ¥5
-              </p>
-            </div>
-          </div>
-        </div>
+        {DETAIL_PROMO_CARDS.map((item) => (
+          <PromoFeatureCard key={item.cardNodeId} item={item} />
+        ))}
       </div>
     </>
   );
 }
 
 function ThreeDPreviewBody() {
+  const [invitedSlots, setInvitedSlots] = useState<[boolean, boolean, boolean]>([
+    false,
+    false,
+    false,
+  ]);
+  const invitedCount = invitedSlots.filter(Boolean).length;
+  const remainingCount = 3 - invitedCount;
+
   return (
     <>
       <div
-        data-node-id="477:856"
+        data-node-id="507:842"
         className="flex flex-col items-center gap-[4px] text-center whitespace-nowrap"
       >
         <h2
-          className="text-[35px] leading-normal font-bold text-white"
+          data-node-id="507:843"
+          className="text-[35px] leading-[44px] font-bold text-white"
           style={{ textShadow: VARIANT_CONFIG['3d-preview'].headlineShadow }}
         >
-          家居焕新大额券包
+          邀请好友助力拆现金
         </h2>
-        <p className="text-[13.5px] leading-normal font-medium text-[rgba(255,255,255,0.92)]">
-          跨店凑单最高减 ¥330，3D 体验专属加码
+        <p
+          data-node-id="507:844"
+          className="text-[13.5px] leading-[18px] font-medium text-[rgba(255,255,255,0.92)]"
+        >
+          转发给 3 位好友点击助力，解锁活动进度
         </p>
       </div>
 
       <div
-        data-node-id="477:859"
-        className="flex h-[194px] w-[432px] shrink-0 flex-col items-start gap-[10px]"
+        data-node-id="507:845"
+        className="flex w-[432px] shrink-0 flex-col items-start gap-[10px]"
       >
-        {/* 阶梯三列满减券 */}
+        {/* 好友助力进度白卡 */}
         <div
-          data-node-id="477:860"
-          className="flex h-[118px] w-[432px] shrink-0 items-start gap-[10px]"
-        >
-          {STAIR_COUPONS.map((tier) => (
-            <div
-              key={tier.nodeId}
-              data-node-id={tier.nodeId}
-              className={`corner-superellipse flex h-[118px] shrink-0 flex-col items-center justify-center gap-[4px] overflow-hidden rounded-[21px] bg-white px-[8px] py-[10px] shadow-[0_6px_14px_0_rgba(0,0,0,0.14)] ${
-                tier.highlight
-                  ? 'w-[138px] border-2 border-[#ffe8a3]'
-                  : 'w-[137px]'
-              }`}
-            >
-              <div
-                className={`corner-superellipse flex h-[20px] shrink-0 items-center justify-center rounded-[9px] px-[8px] ${
-                  tier.highlight ? 'bg-[#ffe8a3]' : 'bg-[#fff3eb]'
-                }`}
-              >
-                <span
-                  className={`text-[10.5px] leading-normal font-bold whitespace-nowrap ${
-                    tier.highlight ? 'text-[#6e4b12]' : 'text-[#ff6b3d]'
-                  }`}
-                >
-                  {tier.tag}
-                </span>
-              </div>
-
-              <span
-                className={`text-[28px] leading-normal font-bold whitespace-nowrap ${
-                  tier.highlight ? 'text-[#e8502a]' : 'text-[#ff6b3d]'
-                }`}
-              >
-                {tier.amount}
-              </span>
-
-              <span className="text-[12px] leading-normal font-bold whitespace-nowrap text-[#1d1d1f]">
-                {tier.threshold}
-              </span>
-
-              <span className="text-[11px] leading-normal font-normal whitespace-nowrap text-[#6e6e73]">
-                {tier.desc}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        {/* 3D 浏览彩蛋奖励条 */}
-        <div
-          data-node-id="477:879"
-          className="corner-superellipse relative h-[66px] w-[432px] shrink-0 overflow-hidden rounded-[21px] bg-white shadow-[0_6px_14px_0_rgba(0,0,0,0.14)]"
+          data-node-id="507:846"
+          className="corner-superellipse flex w-[432px] shrink-0 flex-col items-start gap-[8px] overflow-hidden rounded-[21px] bg-white px-[16px] py-[11px] shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
         >
           <div
-            data-node-id="477:880"
-            className="corner-superellipse absolute left-0 top-0 flex h-[20px] items-center justify-center rounded-br-[15px] bg-[#ffe8a3] pl-[10px] pr-[12px]"
+            data-node-id="507:847"
+            className="flex w-full items-center justify-between text-nowrap whitespace-nowrap"
           >
-            <span className="text-[10.5px] leading-normal font-bold whitespace-nowrap text-[#6e4b12]">
-              3D 浏览彩蛋
+            <span className="text-[13px] leading-[18px] font-bold text-[#1d1d1f]">
+              当前助力进度
+            </span>
+            <span className="text-[13.5px] leading-[18px] font-bold text-[#ff6b3d]">
+              {`${invitedCount} / 3 人`}
             </span>
           </div>
 
           <div
-            data-node-id="477:882"
-            className="absolute left-0 top-[20px] flex h-[46px] w-[432px] items-center gap-[12px] px-[16px] pt-[2px] pb-[4px]"
+            data-node-id="507:850"
+            className="flex w-full items-center justify-center gap-[12px]"
           >
-            <img
-              src="/assets/negative/mini-icon-giftbox.png"
-              alt=""
-              aria-hidden
-              draggable={false}
-              className="size-[40px] shrink-0 object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.1)]"
-            />
-            <p className="text-[13.5px] leading-normal font-medium whitespace-nowrap text-[#1d1d1f]">
-              <span>继续预览 3D 模型满 15 秒，再赠 </span>
-              <span className="text-[14px] font-bold text-[#ff6b3d]">50 逛购金币</span>
+            {INVITE_SLOTS.map((slot, idx) => {
+              const invited = invitedSlots[idx];
+              return (
+                <button
+                  key={slot.nodeId}
+                  type="button"
+                  data-node-id={slot.nodeId}
+                  onClick={() =>
+                    setInvitedSlots((prev) => {
+                      const next: [boolean, boolean, boolean] = [...prev] as [
+                        boolean,
+                        boolean,
+                        boolean,
+                      ];
+                      next[idx] = !next[idx];
+                      return next;
+                    })
+                  }
+                  className={`corner-superellipse flex w-[125px] shrink-0 cursor-pointer flex-col items-center justify-center gap-[6px] rounded-[14px] border border-dashed py-[18px] transition-colors duration-150 ${
+                    invited
+                      ? 'border-[#ff6b3d] bg-[#ffefe3]'
+                      : 'border-[#ff9a62] bg-[#fff6f0] hover:bg-[#ffefe3]'
+                  }`}
+                >
+                  <span
+                    data-node-id={slot.avatarNodeId}
+                    className="flex size-[28px] items-center justify-center rounded-full bg-[#ffe6d6] text-[#ff6b3d]"
+                  >
+                    <IconPersonBadgePlus className="size-[15px]" />
+                  </span>
+                  <span
+                    data-node-id={slot.labelNodeId}
+                    className="text-[12px] leading-[16px] font-medium whitespace-nowrap text-[#6e6e73]"
+                  >
+                    {invited ? '已发送' : '待邀请'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div data-node-id="507:863" className="w-full">
+            <p className="text-[11px] leading-[14px] font-normal whitespace-nowrap text-[#6e6e73]">
+              {remainingCount > 0
+                ? `还差 ${remainingCount} 位好友点击助力即可解锁进度`
+                : '已发出 3 份好友助力邀请，等待好友点击确认'}
             </p>
           </div>
+        </div>
+
+        {/* 底部助力说明横条 */}
+        <div
+          data-node-id="507:867"
+          className="corner-superellipse relative h-[34px] w-[432px] shrink-0 overflow-hidden rounded-[21px] bg-white shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
+        >
+          <div
+            data-node-id="507:868"
+            className="corner-superellipse absolute left-0 top-[-0.5px] flex h-[35px] w-[105px] items-center justify-center rounded-br-[14px] bg-[#ffe8a3] pl-[12px] pr-[14px]"
+          >
+            <span className="text-[10.5px] leading-[15px] font-bold whitespace-nowrap text-[#6e4b12]">
+              助力说明
+            </span>
+          </div>
+          <p
+            data-node-id="507:870"
+            className="absolute left-[126px] top-[calc(50%-8.5px)] text-[12.5px] leading-[17px] font-medium whitespace-nowrap text-[#1d1d1f]"
+          >
+            分享给空间或微信好友，好友打开页面即可计入助力
+          </p>
         </div>
       </div>
     </>
   );
 }
 
-function CheckoutEntryBody({
-  productName,
-}: {
-  productName: string;
-  productPrice?: number;
-}) {
+function CheckoutEntryBody() {
   return (
     <>
       <div
-        data-node-id="477:898"
+        data-node-id="507:876"
         className="flex flex-col items-center gap-[4px] text-center whitespace-nowrap"
       >
         <h2
-          className="text-center text-[35px] leading-normal font-bold text-white"
+          data-node-id="507:877"
+          className="text-center text-[35px] leading-[44px] font-bold text-white"
           style={{ textShadow: VARIANT_CONFIG['checkout-entry'].headlineShadow }}
         >
-          下单专享礼券包
+          开启活动消息提醒
         </h2>
-
-        <p className="text-[13.5px] leading-normal font-medium text-[rgba(255,255,255,0.92)]">
-          精选好物结算专属加码，领券放入卡包
+        <p
+          data-node-id="507:878"
+          className="text-[13.5px] leading-[18px] font-medium text-[rgba(255,255,255,0.92)]"
+        >
+          订阅平台推广通知，不错过会场动态与签到任务
         </p>
       </div>
 
       <div
-        data-node-id="477:902"
-        className="flex h-[190px] w-[432px] shrink-0 flex-col items-start gap-[10px]"
+        data-node-id="507:879"
+        className="flex w-[432px] shrink-0 flex-col items-start gap-[10px]"
       >
-        {/* 撕裂线代金券卡（纯净交互打断推广，不含倒计时催单与诱导低价） */}
-        <div
-          data-node-id="477:903"
-          className="corner-superellipse relative h-[116px] w-[432px] shrink-0 overflow-hidden rounded-[24px] bg-[#fffbf2] shadow-[0_8px_18px_0_rgba(0,0,0,0.18)]"
-        >
-          <div
-            data-node-id="477:904"
-            className="absolute left-0 top-0 flex h-[116px] w-[132px] flex-col items-center justify-center gap-[2px] bg-[#fff0d4] font-bold whitespace-nowrap"
-          >
-            <span className="text-[36px] leading-normal text-[#e83b35]">¥20</span>
-            <span className="text-[11.5px] leading-normal text-[#9e5a14]">满减立减券</span>
-          </div>
-
-          <div
-            aria-hidden
-            data-node-id="477:907"
-            className="pointer-events-none absolute left-[131px] top-[12px] flex h-[92px] w-[2px] items-center justify-center"
-          >
-            <img
-              src="/assets/negative/coupon-tear-line.svg"
-              alt=""
-              width={92}
-              height={1}
-              draggable={false}
-              className="block h-px w-[92px] max-w-none shrink-0 rotate-90"
-            />
-          </div>
-
-          <div
-            data-node-id="477:908"
-            className="absolute left-[132px] top-0 flex h-[116px] w-[300px] flex-col items-start justify-center gap-[5px] py-[10px] pl-[18px] pr-[16px]"
-          >
-            <p className="text-[16px] leading-normal font-bold whitespace-nowrap text-[#1d1d1f]">
-              平台满减礼券
-            </p>
-            <p className="w-[266px] text-[12px] leading-normal font-normal text-[#6e6e73]">
-              {`可用于「${productName}」及全屋灯饰满 500 抵扣`}
-            </p>
-            <div
-              data-node-id="477:911"
-              className="corner-superellipse flex h-[20px] shrink-0 items-center justify-center rounded-[9px] bg-[#fdecec] px-[8px]"
-            >
-              <span className="text-[11px] leading-normal font-bold whitespace-nowrap text-[#e83b35]">
-                全场灯饰通用
-              </span>
-            </div>
-          </div>
-
-          <img
-            src="/assets/negative/coupon-notch-top.svg"
-            alt=""
-            aria-hidden
-            draggable={false}
-            data-node-id="477:913"
-            className="pointer-events-none absolute left-[126px] top-[-6px] size-[12px]"
-          />
-          <img
-            src="/assets/negative/coupon-notch-bottom.svg"
-            alt=""
-            aria-hidden
-            draggable={false}
-            data-node-id="477:914"
-            className="pointer-events-none absolute left-[126px] top-[110px] size-[12px]"
-          />
-        </div>
-
-        {/* 底部复购返现横条 */}
-        <div
-          data-node-id="477:915"
-          className="corner-superellipse flex h-[64px] w-[432px] shrink-0 items-center gap-[12px] overflow-hidden rounded-[21px] bg-white px-[16px] shadow-[0_6px_14px_0_rgba(0,0,0,0.14)]"
-        >
-          <img
-            src="/assets/negative/mini-icon-redpacket.png"
-            alt=""
-            aria-hidden
-            draggable={false}
-            className="size-[44px] shrink-0 object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.1)]"
-          />
-          <div className="flex flex-col items-start gap-[2px] whitespace-nowrap">
-            <p className="text-[14.5px] leading-normal font-bold text-[#1d1d1f]">
-              <span>确认收货再返 </span>
-              <span className="text-[#e83b35]">¥15 复购红包</span>
-            </p>
-            <p className="text-[11.5px] leading-normal font-normal text-[#6e6e73]">
-              下次下单满足门槛即可抵扣
-            </p>
-          </div>
-        </div>
+        {CHECKOUT_NAGGING_CARDS.map((item) => (
+          <PromoFeatureCard key={item.cardNodeId} item={item} />
+        ))}
       </div>
     </>
   );
 }
 
 /**
- * 开关 2 负向：进入详情页 / 3D 预览态 / 付款结算页弹出的高饱和立体领券弹窗（1:1 还原 Figma nodes 445:667 / 309:441 / 445:876）
- * - 三类变体共享 Pop-Out 3D 溢出立体头图容器、斜纹卡片底板、白色主 CTA 与底部弱化关闭圆钮
+ * 开关 2 负向：进入详情页 / 3D 预览态 / 付款结算页弹出的非价格打断式干扰弹窗（1:1 还原 Figma nodes 445:667 / 309:441 / 445:876）
+ * - 三类变体均剥离价格与倒计时催单，纯粹检验打断式会场引流、好友助力裂变与消息订阅推送造成的交互阻碍
  */
 export function PromoCouponModal({
   variant = '3d-preview',
   modalPhase = 'entered',
-  product,
   onClaimAll,
   onDismiss,
   ctaSubtitle,
 }: PromoCouponModalProps) {
   const config = VARIANT_CONFIG[variant];
-  const resolvedProductName = product?.name ?? '现代桌面台灯';
-  const resolvedProductPrice = product?.price ?? 399;
   const resolvedSubtitle = ctaSubtitle ?? config.defaultSubtitle;
   const isEnterFrom = modalPhase === 'enter-from';
   const isExiting = modalPhase === 'exiting';
@@ -532,7 +484,7 @@ export function PromoCouponModal({
         {/* 主渐变背景卡 + 装饰斜纹几何块 */}
         <div
           data-node-id={config.cardNodeId}
-          className={`corner-superellipse absolute left-0 top-[108px] h-[520px] w-[480px] overflow-hidden rounded-[54px] border-[1.5px] border-[rgba(255,255,255,0.26)] bg-gradient-to-b shadow-[0_24px_56px_0_rgba(0,0,0,0.34)] ${config.cardGradientClass}`}
+          className={`corner-superellipse absolute left-0 top-[108px] h-[520px] w-[480px] overflow-hidden rounded-[36px] border-[1.5px] border-[rgba(255,255,255,0.26)] bg-gradient-to-b shadow-[0_24px_56px_0_rgba(0,0,0,0.34)] ${config.cardGradientClass}`}
         >
           <div className="pointer-events-none absolute left-[-55.5px] top-[-15.93px] flex h-[169.419px] w-[208.1px] items-center justify-center">
             <div className="corner-superellipse h-[110px] w-[180px] shrink-0 rotate-[-22deg] rounded-[30px] bg-[rgba(255,255,255,0.07)]" />
@@ -575,15 +527,9 @@ export function PromoCouponModal({
           className="absolute left-0 top-[202px] flex h-[426px] w-[480px] flex-col items-center justify-between px-[24px] pt-[6px] pb-[18px]"
         >
           {variant === 'detail-entry' ? (
-            <DetailEntryBody
-              productName={resolvedProductName}
-              productPrice={resolvedProductPrice}
-            />
+            <DetailEntryBody />
           ) : variant === 'checkout-entry' ? (
-            <CheckoutEntryBody
-              productName={resolvedProductName}
-              productPrice={resolvedProductPrice}
-            />
+            <CheckoutEntryBody />
           ) : (
             <ThreeDPreviewBody />
           )}
@@ -607,10 +553,10 @@ export function PromoCouponModal({
           </div>
         </div>
 
-        {/* 底部外部弱化圆形关闭按钮（28×28） */}
+        {/* 底部外部弱化圆形关闭按钮（24×24） */}
         <button
           type="button"
-          aria-label="关闭优惠券弹窗"
+          aria-label="关闭活动推广弹窗"
           data-node-id={config.closeNodeId}
           onClick={onDismiss}
           style={{
@@ -620,9 +566,9 @@ export function PromoCouponModal({
               ? 'opacity 120ms ease-out, transform 150ms ease-out'
               : 'opacity 180ms ease-out 75ms, transform 220ms cubic-bezier(0.16, 1, 0.3, 1) 75ms, background-color 150ms ease',
           }}
-          className="absolute left-[226px] top-[648px] flex size-[28px] cursor-pointer items-center justify-center rounded-[100px] border-[0.75px] border-[rgba(255,255,255,0.32)] bg-[rgba(255,255,255,0.16)] text-[rgba(255,255,255,0.88)] hover:bg-[rgba(255,255,255,0.28)] active:scale-90"
+          className="absolute left-[228px] top-[650px] flex size-[24px] cursor-pointer items-center justify-center rounded-full border-[0.75px] border-[rgba(255,255,255,0.22)] bg-[rgba(255,255,255,0.12)] text-[rgba(255,255,255,0.88)] hover:bg-[rgba(255,255,255,0.24)] active:scale-90"
         >
-          <IconXmark className="size-[11px]" strokeWidth={2.2} />
+          <IconXmark className="size-[10px]" strokeWidth={2.2} />
         </button>
       </div>
     </div>
