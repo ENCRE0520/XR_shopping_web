@@ -27,7 +27,6 @@ export function ImageBackdrop({ src = STAGE_ASSETS.backdropImage }: ImageBackdro
           alt="XR Living Room Backdrop"
           draggable={false}
           decoding="async"
-          fetchPriority="high"
           onError={() => setHasError(true)}
           className="h-full w-full object-cover object-center"
         />

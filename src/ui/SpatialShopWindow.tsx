@@ -1,4 +1,14 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  forwardRef,
+  memo,
+  type MutableRefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {
   ExperimentGroup,
   ExperimentPolarity,
@@ -35,6 +45,20 @@ import { TabBar, type NavTabId } from './components/TabBar';
 import { Toolbar, type ToolbarFilterId } from './components/Toolbar';
 import { useAnimatedPresence } from './components/useAnimatedPresence';
 import { WindowControls } from './components/WindowControls';
+
+export interface ShopDemoHandle {
+  resetForDemo: () => void;
+  highlightProduct: (productId: string) => void;
+  triggerIoSplashRedirect: () => void;
+  returnToShelf: () => void;
+  openProductDetail: (productId: string) => void;
+  dismissCouponModal: () => void;
+  scrollDetailAside: (targetTop: number, durationMs?: number) => void;
+  enter3dMode: () => void;
+  enterCheckout: () => void;
+  openApplePay: () => void;
+  confirmApplePay: () => void;
+}
 
 interface SpatialShopWindowProps {
   /** 预留实验分组参数 (?group=A|B|C|D) */
@@ -74,12 +98,58 @@ const POSITIVE_SPLASH_EXIT_MS = 280;
 
 type SplashMode = 'none' | 'positive' | 'negative';
 
+function smoothScrollElementTop(
+  container: HTMLElement | null,
+  targetTop: number,
+  durationMs: number,
+  rafRef: MutableRefObject<number | null>
+) {
+  if (!container) return;
+  if (rafRef.current !== null) {
+    window.cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+  }
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  const clampedTarget = Math.max(0, Math.min(targetTop, maxTop));
+  const startTop = container.scrollTop;
+  if (Math.abs(clampedTarget - startTop) < 1 || durationMs <= 0) {
+    container.scrollTop = clampedTarget;
+    return;
+  }
+  const startTime = performance.now();
+  const tick = (now: number) => {
+    const t = Math.min(1, (now - startTime) / durationMs);
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    container.scrollTop = startTop + (clampedTarget - startTop) * eased;
+    if (t < 1) {
+      rafRef.current = window.requestAnimationFrame(tick);
+    } else {
+      rafRef.current = null;
+    }
+  };
+  rafRef.current = window.requestAnimationFrame(tick);
+}
+
 function resolveInitialPageState(): {
   view: ShopPageView;
   detailMode: DetailBarMode;
   productId: string;
 } {
   const params = new URLSearchParams(window.location.search);
+  const rawDemo = params.get('demo')?.toLowerCase();
+  const rawAutoplay = params.get('autoplay')?.toLowerCase();
+  const isDemo =
+    rawDemo === '1' ||
+    rawDemo === 'true' ||
+    rawAutoplay === '1' ||
+    rawAutoplay === 'true';
+  if (isDemo) {
+    return {
+      view: 'shelf',
+      detailMode: 'overview',
+      productId: getProductById(null).id,
+    };
+  }
   const rawView = params.get('view')?.toLowerCase();
   const rawMode = params.get('mode')?.toLowerCase();
   const rawProduct = params.get('product');
@@ -115,28 +185,32 @@ function resolveInitialPageState(): {
  * - 进入详情页：原首页放大至 1.08 + 模糊至 18px + 透明度降为 0；新详情页从 0.92 放大至 1 + 模糊消隐至 0px + 透明度升为 1
  * - 进入 3D 模式：全宽详情窗淡出收起，右侧 510×720 15° 倾角信息栏闪现浮出，留白中央空间区域
  */
-export const SpatialShopWindow = memo(function SpatialShopWindow({
-  experimentGroup,
-  experimentPolarity = 'positive',
-  negativeIO = false,
-  negativeDI = false,
-  splashReplaySignal = 0,
-  lampPlacement = 'center',
-  onToggleLampPlacement,
-  isOneToOne = false,
-  onToggleOneToOne,
-  isBoundsActive = false,
-  onToggleBounds,
-  showDimensions = false,
-  onToggleDimensions,
-  isLampOn = false,
-  onToggleLamp,
-  onLampColorChange,
-  onReset3dModel,
-  onProduct3dActiveChange,
-  onExitToHome,
-  windowLaunchPhase = 'idle',
-}: SpatialShopWindowProps) {
+export const SpatialShopWindow = memo(
+  forwardRef<ShopDemoHandle, SpatialShopWindowProps>(function SpatialShopWindow(
+    {
+      experimentGroup,
+      experimentPolarity = 'positive',
+      negativeIO = false,
+      negativeDI = false,
+      splashReplaySignal = 0,
+      lampPlacement = 'center',
+      onToggleLampPlacement,
+      isOneToOne = false,
+      onToggleOneToOne,
+      isBoundsActive = false,
+      onToggleBounds,
+      showDimensions = false,
+      onToggleDimensions,
+      isLampOn = false,
+      onToggleLamp,
+      onLampColorChange,
+      onReset3dModel,
+      onProduct3dActiveChange,
+      onExitToHome,
+      windowLaunchPhase = 'idle',
+    },
+    ref
+  ) {
   const [isOpeningFrom, setIsOpeningFrom] = useState(
     () => windowLaunchPhase === 'opening'
   );
@@ -202,8 +276,11 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
   } | null>(null);
   const [isCouponBundleChecked, setIsCouponBundleChecked] = useState(true);
   const [showApplePayModal, setShowApplePayModal] = useState(false);
+  const [autoConfirmPaySignal, setAutoConfirmPaySignal] = useState(0);
   const [paidAmount, setPaidAmount] = useState<number | undefined>(undefined);
 
+  const rootDivRef = useRef<HTMLDivElement>(null);
+  const demoScrollRafRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const modeTransitionTimerRef = useRef<number | null>(null);
   const subviewTimerRef = useRef<number | null>(null);
@@ -287,6 +364,10 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
 
   useEffect(() => {
     return () => {
+      if (demoScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(demoScrollRafRef.current);
+        demoScrollRafRef.current = null;
+      }
       clearTransitionTimer();
       clearModeTransitionTimer();
       clearSubviewTimer();
@@ -644,6 +725,11 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
       couponShownCheckoutRef.current = false;
     }
 
+    if (activeView === 'order-complete' || showApplePayModal) {
+      setActiveCouponModal(null);
+      return;
+    }
+
     if (!negativeIO || showSplashAd || windowLaunchPhase !== 'idle') {
       return;
     }
@@ -696,6 +782,7 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
     modeTransition,
     subviewTransition,
     activeDetailProduct.id,
+    showApplePayModal,
     clearCouponPopupTimer,
   ]);
 
@@ -788,6 +875,7 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
     setActiveCouponModal(null);
     setIsCouponBundleChecked(true);
     setShowApplePayModal(false);
+    setAutoConfirmPaySignal(0);
     setPaidAmount(undefined);
     setCartIds((prev) => ({
       ...prev,
@@ -799,6 +887,7 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
   const handleCancelCheckout = () => {
     setActiveSpecMenu(null);
     setShowApplePayModal(false);
+    setAutoConfirmPaySignal(0);
     setDetailMode(checkoutOriginRef.current);
     setActiveView('detail');
   };
@@ -809,18 +898,132 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
     Boolean(negativeDI && isCouponBundleChecked)
   );
 
-  // 点击结算按钮统一拉起可复用的 Apple Pay Optic ID 付款确认弹窗
+  // 点击结算按钮统一拉起可复用的 Apple Pay Optic ID 付款确认弹窗，并清退任何尚未关闭的促销弹窗
   const handleConfirmPayment = () => {
+    clearCouponPopupTimer();
+    setActiveCouponModal(null);
     setActiveSpecMenu(null);
+    setAutoConfirmPaySignal(0);
     setShowApplePayModal(true);
   };
 
   const handleConfirmApplePay = (paidTotal: number) => {
+    clearCouponPopupTimer();
+    setActiveCouponModal(null);
     setActiveSpecMenu(null);
     setPaidAmount(paidTotal);
     setShowApplePayModal(false);
+    setAutoConfirmPaySignal(0);
     setActiveView('order-complete');
   };
+
+  const demoActionsRef = useRef<ShopDemoHandle>({
+    resetForDemo: () => {},
+    highlightProduct: () => {},
+    triggerIoSplashRedirect: () => {},
+    returnToShelf: () => {},
+    openProductDetail: () => {},
+    dismissCouponModal: () => {},
+    scrollDetailAside: () => {},
+    enter3dMode: () => {},
+    enterCheckout: () => {},
+    openApplePay: () => {},
+    confirmApplePay: () => {},
+  });
+  demoActionsRef.current = {
+    resetForDemo: () => {
+      clearTransitionTimer();
+      clearModeTransitionTimer();
+      clearSubviewTimer();
+      clearCouponPopupTimer();
+      clearSplashPromoTimer();
+      clearPositiveSplashTimers();
+      setPositiveSplashExiting(false);
+      setIsEnteringPromoVenue(false);
+      setTransitionPhase('idle');
+      setModeTransition('idle');
+      setSubviewTransition('idle');
+      setDetailMode('overview');
+      setActiveSpecMenu(null);
+      setActiveCouponModal(null);
+      setShowApplePayModal(false);
+      setAutoConfirmPaySignal(0);
+      setPaidAmount(undefined);
+      setIsCouponBundleChecked(true);
+      setSelectedProductId(null);
+      setActiveTab('home');
+      setActiveFilter('recommended');
+      setPromoFilter('main');
+      couponShownDetailProductRef.current = null;
+      couponShown3dRef.current = false;
+      couponShownCheckoutRef.current = false;
+      shelfScrollTopRef.current = 0;
+      const shelfEl = rootDivRef.current?.querySelector<HTMLElement>('[data-page-layer="shelf"]');
+      if (shelfEl) shelfEl.scrollTop = 0;
+      setActiveView('shelf');
+      setSplashMode(negativeIO ? 'negative' : 'positive');
+    },
+    highlightProduct: (productId: string) => {
+      setSelectedProductId(productId);
+      const shelfEl = rootDivRef.current?.querySelector<HTMLElement>('[data-page-layer="shelf"]');
+      const cardEl = shelfEl?.querySelector<HTMLElement>(`[data-product-id="${productId}"]`);
+      if (shelfEl && cardEl) {
+        const targetTop = Math.max(0, cardEl.offsetTop - 180);
+        smoothScrollElementTop(shelfEl, targetTop, 560, demoScrollRafRef);
+      }
+    },
+    triggerIoSplashRedirect: () => {
+      if (splashModeRef.current === 'negative') {
+        handleRedirectFromSplashToPromoVenue();
+      }
+    },
+    returnToShelf: () => {
+      handleReturnToShelf();
+    },
+    openProductDetail: (productId: string) => {
+      handleOpenProductDetail(productId);
+    },
+    dismissCouponModal: () => {
+      setActiveCouponModal(null);
+    },
+    scrollDetailAside: (targetTop: number, durationMs = 680) => {
+      const asideEl = rootDivRef.current?.querySelector<HTMLElement>(
+        '[data-detail-aside-scroll="true"]'
+      );
+      smoothScrollElementTop(asideEl ?? null, targetTop, durationMs, demoScrollRafRef);
+    },
+    enter3dMode: () => {
+      handleSelectDetailMode('3d');
+    },
+    enterCheckout: () => {
+      handleBuyNow();
+    },
+    openApplePay: () => {
+      handleConfirmPayment();
+    },
+    confirmApplePay: () => {
+      setAutoConfirmPaySignal((n) => n + 1);
+    },
+  };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      resetForDemo: () => demoActionsRef.current.resetForDemo(),
+      highlightProduct: (productId: string) => demoActionsRef.current.highlightProduct(productId),
+      triggerIoSplashRedirect: () => demoActionsRef.current.triggerIoSplashRedirect(),
+      returnToShelf: () => demoActionsRef.current.returnToShelf(),
+      openProductDetail: (productId: string) => demoActionsRef.current.openProductDetail(productId),
+      dismissCouponModal: () => demoActionsRef.current.dismissCouponModal(),
+      scrollDetailAside: (targetTop: number, durationMs?: number) =>
+        demoActionsRef.current.scrollDetailAside(targetTop, durationMs),
+      enter3dMode: () => demoActionsRef.current.enter3dMode(),
+      enterCheckout: () => demoActionsRef.current.enterCheckout(),
+      openApplePay: () => demoActionsRef.current.openApplePay(),
+      confirmApplePay: () => demoActionsRef.current.confirmApplePay(),
+    }),
+    []
+  );
 
   const couponPresence = useAnimatedPresence(
     activeCouponModal,
@@ -861,6 +1064,7 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
 
   return (
     <div
+      ref={rootDivRef}
       data-node-id={
         activeView === 'checkout'
           ? '91:94'
@@ -1386,10 +1590,12 @@ export const SpatialShopWindow = memo(function SpatialShopWindow({
           totalAmount={applePayPresence.renderedValue.totalAmount}
           isNegativeMode={applePayPresence.renderedValue.isNegativeMode}
           modalPhase={applePayPresence.phase}
+          autoConfirmSignal={autoConfirmPaySignal}
           onCancel={() => setShowApplePayModal(false)}
           onConfirmPay={handleConfirmApplePay}
         />
       )}
     </div>
   );
-});
+  })
+);

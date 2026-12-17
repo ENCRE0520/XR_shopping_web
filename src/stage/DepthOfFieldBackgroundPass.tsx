@@ -121,15 +121,32 @@ const PREVIEW_3D_DOF = 0.85;
  * - 打开 3D 模型后：启用 4x MSAA 离屏缓冲 + 0.5x/0.25x 预滤波渐进景深虚化。
  */
 /**
- * 负向 3D 失真模式的前景粗锯齿合成着色器（无抗锯齿 + 最近邻采样 + 保持原色调映射/色彩编码）
+ * 负向 3D 失真模式的前景粗锯齿合成着色器（无抗锯齿 + 最近邻采样 + 桌面模式实时深度裁切穿模）
  */
 const LAMP_LOWRES_COMPOSITE_FRAGMENT = /* glsl */ `
+  #include <packing>
   uniform sampler2D tLamp;
+  uniform sampler2D tLampDepth;
+  uniform sampler2D tRoomDepth;
+  uniform float uNear;
+  uniform float uFar;
+  uniform float uOccludeByRoomDepth;
   varying vec2 vUv;
+
+  float getLinearDepthFromTex(sampler2D depthTex, vec2 uv) {
+    float fragCoordZ = texture2D(depthTex, uv).x;
+    float viewZ = perspectiveDepthToViewZ(fragCoordZ, uNear, uFar);
+    return -viewZ;
+  }
 
   void main() {
     vec4 texel = texture2D(tLamp, vUv);
     if (texel.a < 0.25) discard;
+    if (uOccludeByRoomDepth > 0.5) {
+      float lampDist = getLinearDepthFromTex(tLampDepth, vUv);
+      float roomDist = getLinearDepthFromTex(tRoomDepth, vUv);
+      if (lampDist > roomDist + 0.001) discard;
+    }
     gl_FragColor = vec4(texel.rgb, texel.a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -226,6 +243,11 @@ export function DepthOfFieldBackgroundPass({
       depthWrite: false,
       uniforms: {
         tLamp: { value: null as THREE.Texture | null },
+        tLampDepth: { value: null as THREE.DepthTexture | null },
+        tRoomDepth: { value: null as THREE.DepthTexture | null },
+        uNear: { value: 0.2 },
+        uFar: { value: 35.0 },
+        uOccludeByRoomDepth: { value: 0.0 },
       },
       vertexShader: FULLSCREEN_VERTEX,
       fragmentShader: LAMP_LOWRES_COMPOSITE_FRAGMENT,
@@ -298,15 +320,18 @@ export function DepthOfFieldBackgroundPass({
     const halfLight = new THREE.WebGLRenderTarget(hw, hh, rtOpts);
     const quarterA = new THREE.WebGLRenderTarget(qw, qh, rtOpts);
     const quarterMedium = new THREE.WebGLRenderTarget(qw, qh, rtOpts);
-    // 负向失真前景离屏缓冲：按 ~0.54× CSS 像素渲染且关闭 MSAA 与双线性滤波，呈现生硬锯齿边缘同时保留细杆连续性
+    // 负向失真前景离屏缓冲：按 ~0.54× CSS 像素渲染且关闭 MSAA 与双线性滤波，附带深度纹理实现桌面试摆真实穿模裁切
     const lw = Math.max(1, Math.floor(size.width * 0.54));
     const lh = Math.max(1, Math.floor(size.height * 0.54));
+    const lampDepthTexture = new THREE.DepthTexture(lw, lh);
+    lampDepthTexture.type = THREE.UnsignedIntType;
     const lampLowResRT = new THREE.WebGLRenderTarget(lw, lh, {
       type: THREE.HalfFloatType,
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
       format: THREE.RGBAFormat,
       depthBuffer: true,
+      depthTexture: lampDepthTexture,
       samples: 0,
     });
 
@@ -319,6 +344,7 @@ export function DepthOfFieldBackgroundPass({
       prev.halfLight.dispose();
       prev.quarterA.dispose();
       prev.quarterMedium.dispose();
+      prev.lampLowResRT.depthTexture?.dispose();
       prev.lampLowResRT.dispose();
     }
     invalidate();
@@ -338,6 +364,7 @@ export function DepthOfFieldBackgroundPass({
         prev.halfLight.dispose();
         prev.quarterA.dispose();
         prev.quarterMedium.dispose();
+        prev.lampLowResRT.depthTexture?.dispose();
         prev.lampLowResRT.dispose();
         targetsRef.current = null;
       }
@@ -539,6 +566,12 @@ export function DepthOfFieldBackgroundPass({
         gl.setClearColor(tempClearColor, prevClearAlpha);
         gl.setRenderTarget(null);
         lampCompositeMat.uniforms.tLamp.value = lampLowResRT.texture;
+        lampCompositeMat.uniforms.tLampDepth.value = lampLowResRT.depthTexture;
+        lampCompositeMat.uniforms.tRoomDepth.value = roomRT.depthTexture;
+        lampCompositeMat.uniforms.uNear.value = persp.near ?? 0.2;
+        lampCompositeMat.uniforms.uFar.value = persp.far ?? 35.0;
+        lampCompositeMat.uniforms.uOccludeByRoomDepth.value =
+          placementMode === 'tabletop' ? 1.0 : 0.0;
         gl.render(lampCompositeScene, postCamera);
       } else {
         gl.clearDepth();

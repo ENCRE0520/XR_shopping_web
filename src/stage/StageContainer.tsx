@@ -25,6 +25,9 @@ interface StageContainerProps {
   onSetLampOn?: (on: boolean) => void;
   modelResetSignal?: number;
   spatialUiRefs: RefObject<SpatialUiDomRefs>;
+  autoDemoActive?: boolean;
+  autoDemoStartMs?: number | null;
+  onSceneReadyChange?: (ready: boolean) => void;
 }
 
 /**
@@ -48,6 +51,9 @@ export function StageContainer({
   onSetLampOn,
   modelResetSignal = 0,
   spatialUiRefs,
+  autoDemoActive = false,
+  autoDemoStartMs = null,
+  onSceneReadyChange,
 }: StageContainerProps) {
   if (mode === 'image') {
     return <ImageBackdrop />;
@@ -70,6 +76,9 @@ export function StageContainer({
       onSetLampOn={onSetLampOn}
       modelResetSignal={modelResetSignal}
       spatialUiRefs={spatialUiRefs}
+      autoDemoActive={autoDemoActive}
+      autoDemoStartMs={autoDemoStartMs}
+      onSceneReadyChange={onSceneReadyChange}
     />
   );
 }

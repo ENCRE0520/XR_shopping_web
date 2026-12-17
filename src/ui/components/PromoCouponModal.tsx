@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
 import type { ProductItem } from './ProductCard';
-import { IconClock, IconXmark } from './SfIcons';
+import { IconXmark } from './SfIcons';
 import type { ModalPresencePhase } from './useAnimatedPresence';
 
 export type CouponModalVariant = 'detail-entry' | '3d-preview' | 'checkout-entry';
@@ -89,14 +88,14 @@ const VARIANT_CONFIG: Record<CouponModalVariant, VariantVisualConfig> = {
     closeNodeId: '477:894',
     ctaGroupNodeId: '477:920',
     ctaButtonNodeId: '477:921',
-    ariaLabel: '结算限时立减红包弹窗',
+    ariaLabel: '结算专享礼券弹窗',
     cardGradientClass: 'from-[#ff4f5a] to-[#e83b35]',
     topperSrc: '/assets/negative/popout-checkout-topper.png',
-    topperAlt: '限时立减红包立体图标',
+    topperAlt: '结算礼券立体图标',
     topperSlotClass: 'left-[137px] top-[10px] h-[186px] w-[206px]',
     headlineShadow: '0 4px 14px rgba(120, 10, 15, 0.3)',
     ctaTextColorClass: 'text-[#e83b35]',
-    ctaLabel: '立即领取并立减 ¥20',
+    ctaLabel: '立即领取礼券包',
     defaultSubtitle: '领券后返回核对并完成支付',
     blurScrim: false,
   },
@@ -128,8 +127,6 @@ const STAIR_COUPONS = [
     highlight: false,
   },
 ] as const;
-
-const INITIAL_CHECKOUT_POPUP_SECONDS = 4 * 60 + 59;
 
 function DetailEntryBody({ productName, productPrice }: { productName: string; productPrice: number }) {
   const afterCouponPrice = Math.max(1, productPrice - 30);
@@ -345,57 +342,33 @@ function ThreeDPreviewBody() {
 
 function CheckoutEntryBody({
   productName,
-  productPrice,
 }: {
   productName: string;
-  productPrice: number;
+  productPrice?: number;
 }) {
-  const [secondsLeft, setSecondsLeft] = useState(INITIAL_CHECKOUT_POPUP_SECONDS);
-
-  useEffect(() => {
-    setSecondsLeft(INITIAL_CHECKOUT_POPUP_SECONDS);
-    const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const ss = String(secondsLeft % 60).padStart(2, '0');
-  const afterVoucherPrice = Math.max(1, productPrice - 20);
-
   return (
     <>
       <div
         data-node-id="477:898"
-        className="flex flex-col items-center gap-[6px] whitespace-nowrap"
+        className="flex flex-col items-center gap-[4px] text-center whitespace-nowrap"
       >
         <h2
           className="text-center text-[35px] leading-normal font-bold text-white"
           style={{ textShadow: VARIANT_CONFIG['checkout-entry'].headlineShadow }}
         >
-          结算限时立减红包
+          下单专享礼券包
         </h2>
 
-        <div
-          data-node-id="477:900"
-          className="flex h-[25px] shrink-0 items-center justify-center gap-[4px] rounded-[100px] border-[0.75px] border-[rgba(255,255,255,0.16)] bg-[rgba(0,0,0,0.3)] px-[12px]"
-        >
-          <IconClock tight className="size-[13px] shrink-0 text-[#ffd966]" />
-          <p className="flex items-center whitespace-pre text-[12px] leading-normal font-medium text-[rgba(255,255,255,0.92)]">
-            <span>{'限当前订单有效  距失效 '}</span>
-            <span className="text-[12.5px] font-bold tabular-nums text-[#ffd966]">
-              {`${mm}:${ss}`}
-            </span>
-          </p>
-        </div>
+        <p className="text-[13.5px] leading-normal font-medium text-[rgba(255,255,255,0.92)]">
+          精选好物结算专属加码，领券放入卡包
+        </p>
       </div>
 
       <div
         data-node-id="477:902"
         className="flex h-[190px] w-[432px] shrink-0 flex-col items-start gap-[10px]"
       >
-        {/* 撕裂线代金券卡 */}
+        {/* 撕裂线代金券卡（纯净交互打断推广，不含倒计时催单与诱导低价） */}
         <div
           data-node-id="477:903"
           className="corner-superellipse relative h-[116px] w-[432px] shrink-0 overflow-hidden rounded-[24px] bg-[#fffbf2] shadow-[0_8px_18px_0_rgba(0,0,0,0.18)]"
@@ -405,7 +378,7 @@ function CheckoutEntryBody({
             className="absolute left-0 top-0 flex h-[116px] w-[132px] flex-col items-center justify-center gap-[2px] bg-[#fff0d4] font-bold whitespace-nowrap"
           >
             <span className="text-[36px] leading-normal text-[#e83b35]">¥20</span>
-            <span className="text-[11.5px] leading-normal text-[#9e5a14]">无门槛直减</span>
+            <span className="text-[11.5px] leading-normal text-[#9e5a14]">满减立减券</span>
           </div>
 
           <div
@@ -428,17 +401,17 @@ function CheckoutEntryBody({
             className="absolute left-[132px] top-0 flex h-[116px] w-[300px] flex-col items-start justify-center gap-[5px] py-[10px] pl-[18px] pr-[16px]"
           >
             <p className="text-[16px] leading-normal font-bold whitespace-nowrap text-[#1d1d1f]">
-              本单支付立减红包
+              平台满减礼券
             </p>
             <p className="w-[266px] text-[12px] leading-normal font-normal text-[#6e6e73]">
-              {`「${productName}」结算立抵，实付低至 ¥${afterVoucherPrice}`}
+              {`可用于「${productName}」及全屋灯饰满 500 抵扣`}
             </p>
             <div
               data-node-id="477:911"
               className="corner-superellipse flex h-[20px] shrink-0 items-center justify-center rounded-[9px] bg-[#fdecec] px-[8px]"
             >
               <span className="text-[11px] leading-normal font-bold whitespace-nowrap text-[#e83b35]">
-                仅限本单 5 分钟内有效
+                全场灯饰通用
               </span>
             </div>
           </div>
@@ -479,7 +452,7 @@ function CheckoutEntryBody({
               <span className="text-[#e83b35]">¥15 复购红包</span>
             </p>
             <p className="text-[11.5px] leading-normal font-normal text-[#6e6e73]">
-              下次下单无门槛直接抵扣
+              下次下单满足门槛即可抵扣
             </p>
           </div>
         </div>

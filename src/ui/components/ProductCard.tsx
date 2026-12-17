@@ -30,6 +30,7 @@ export const ProductCard = memo(function ProductCard({
     <article
       onClick={() => onSelect?.(product.id)}
       data-name="Product Card"
+      data-product-id={product.id}
       className={`group flex h-[362px] w-[256px] shrink-0 cursor-pointer flex-col items-start overflow-hidden transition-colors duration-200 hover:bg-[#fcfcfd] active:bg-[#f6f6f7] ${
         isSelected ? 'bg-[#fafafa]' : 'bg-white'
       }`}

@@ -461,6 +461,7 @@ export function LampStageGroup({
   const centerPosRef = useRef(new THREE.Vector3());
   const tabletopPosRef = useRef(new THREE.Vector3());
   const identityQuatRef = useRef(new THREE.Quaternion());
+  const vdTiltEulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
   const tempBulbPosRef = useRef(new THREE.Vector3());
   const tempShadeOriginWorldRef = useRef(new THREE.Vector3());
   const tempShadeDownWorldRef = useRef(new THREE.Vector3());
@@ -1299,9 +1300,9 @@ export function LampStageGroup({
       lastPose.negativeVD !== negativeVD;
 
     if (poseChanged) {
-      // 负向 VD 桌面模式使台灯底座轻度悬空 (+4.4cm)，配合缺失接触阴影呈现位置违和感
-      const vdHoverY = negativeVD ? 0.044 : 0;
-      tabletopPosRef.current.set(tuning.position[0], tuning.position[1] + vdHoverY, tuning.position[2]);
+      // 负向 VD 桌面模式使台灯下沉 (-6mm) 并斜倾 (~6.5°)，让底座半截真实陷进茶几木面穿模（零阴影 + 明显空间穿插感）
+      const vdSinkY = negativeVD ? -0.006 : 0;
+      tabletopPosRef.current.set(tuning.position[0], tuning.position[1] + vdSinkY, tuning.position[2]);
       if (isSettledInTabletopNow) {
         outer.position.copy(tabletopPosRef.current);
       } else {
@@ -1321,7 +1322,12 @@ export function LampStageGroup({
         outer.position.y -= (1 - easedReveal) * 0.055;
       }
 
-      outer.quaternion.copy(identityQuatRef.current);
+      if (negativeVD && placeT > 0.001) {
+        vdTiltEulerRef.current.set(0.045 * placeT, 0, -0.115 * placeT);
+        outer.quaternion.setFromEuler(vdTiltEulerRef.current);
+      } else {
+        outer.quaternion.copy(identityQuatRef.current);
+      }
       const revealScale = THREE.MathUtils.lerp(0.02, 1.0, easedReveal);
       const blendedScale =
         THREE.MathUtils.lerp(

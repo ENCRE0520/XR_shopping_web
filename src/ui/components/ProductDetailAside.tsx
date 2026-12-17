@@ -73,6 +73,7 @@ export function ProductDetailAside({
     return (
       <aside
         data-node-id={nodeId}
+        data-detail-aside-scroll="true"
         onScroll={(e) => onAsideScroll(e.currentTarget.scrollTop)}
         className="no-scrollbar flex h-full w-[510px] shrink-0 flex-col gap-[12px] overflow-y-auto px-[36px] pb-[24px] pt-[88px]"
       >
@@ -314,6 +315,7 @@ export function ProductDetailAside({
   return (
     <aside
       data-node-id={nodeId}
+      data-detail-aside-scroll="true"
       onScroll={(e) => onAsideScroll(e.currentTarget.scrollTop)}
       className="no-scrollbar flex h-full w-[510px] shrink-0 flex-col gap-[24px] overflow-y-auto px-[36px] pb-[36px] pt-[92px]"
     >

@@ -360,6 +360,7 @@ export interface RuntimeStageParams {
   experimentPolarity: ExperimentPolarity;
   negativeDimensions: NegativeDimensionsState;
   debug: boolean;
+  autoDemo: boolean;
 }
 
 const MOBILE_OR_TABLET_UA_RE =
@@ -494,6 +495,7 @@ function parseOptionalBoolParam(raw: string | null): boolean | null {
  * - ?polarity=positive | negative 或 ?mode=positive | negative（默认 positive；注意不干扰 ?view=detail&mode=3d）
  * - ?vd=0|1 & ?io=0|1 & ?di=0|1（可选单维度负向开关覆盖）
  * - ?debug=1 | true（默认关闭，开启后显示实时光影与落位参数微调浮窗）
+ * - ?demo=1 | true 或 ?autoplay=1 | true（默认关闭，开启后进入网页自动播放 46s 统一录制脚本）
  */
 export function resolveRuntimeStageParams(
   search: string = typeof window !== 'undefined' ? window.location.search : ''
@@ -561,6 +563,10 @@ export function resolveRuntimeStageParams(
       : 'positive';
 
   const debug = rawDebug === '1' || rawDebug === 'true';
+  const rawAutoDemo =
+    parseOptionalBoolParam(params.get('demo')) ??
+    parseOptionalBoolParam(params.get('autoplay'));
+  const autoDemo = rawAutoDemo ?? false;
 
   return {
     stageMode,
@@ -570,5 +576,6 @@ export function resolveRuntimeStageParams(
     experimentPolarity,
     negativeDimensions,
     debug,
+    autoDemo,
   };
 }

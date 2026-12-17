@@ -15,6 +15,7 @@ import {
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, useEnvironment, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
+import { computeAutoDemoYaw } from '../config/autoDemoTimeline';
 import {
   DEFAULT_LAMP_TUNING,
   DEFAULT_SCENE_META,
@@ -1459,6 +1460,9 @@ interface ThreeStageProps {
   onSetLampOn?: (on: boolean) => void;
   modelResetSignal?: number;
   spatialUiRefs: RefObject<SpatialUiDomRefs>;
+  autoDemoActive?: boolean;
+  autoDemoStartMs?: number | null;
+  onSceneReadyChange?: (ready: boolean) => void;
 }
 
 /**
@@ -1482,6 +1486,9 @@ export function ThreeStage({
   onSetLampOn,
   modelResetSignal = 0,
   spatialUiRefs,
+  autoDemoActive = false,
+  autoDemoStartMs = null,
+  onSceneReadyChange,
 }: ThreeStageProps) {
   const assets = STAGE_ASSETS.models[quality];
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1556,6 +1563,22 @@ export function ThreeStage({
     requestRender();
   }, [modelResetSignal, lampPlacement, showProduct, requestRender]);
 
+  // 自动演示录屏模式：按统一时间轴逐帧平滑驱动台灯旋转角，确保 8 组正交对比视频转动轨迹 100% 一致
+  useEffect(() => {
+    if (!autoDemoActive || !showProduct || autoDemoStartMs === null) {
+      return;
+    }
+    let rafId = 0;
+    const step = () => {
+      const elapsedMs = performance.now() - autoDemoStartMs;
+      centerGestureRef.current.targetYaw = computeAutoDemoYaw(elapsedMs);
+      requestRender();
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [autoDemoActive, showProduct, autoDemoStartMs, requestRender]);
+
   useEffect(() => {
     centerGestureRef.current.targetScale = 1;
     requestRender();
@@ -1608,6 +1631,26 @@ export function ThreeStage({
   const [roomFailed, setRoomFailed] = useState(false);
   const [productFailed, setProductFailed] = useState(false);
   const [modelReady, setModelReady] = useState(false);
+  useEffect(() => {
+    if (!modelReady) {
+      onSceneReadyChange?.(false);
+      return;
+    }
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (!cancelled) {
+          onSceneReadyChange?.(true);
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [modelReady, onSceneReadyChange]);
   const handleModelReady = useCallback(() => {
     setModelReady(true);
     requestRender();

@@ -20,6 +20,9 @@ interface StageSwitcherProps {
   onChangePolarity: (nextPolarity: ExperimentPolarity) => void;
   onToggleNegativeDimension: (key: keyof NegativeDimensionsState) => void;
   onReplaySplashAd: () => void;
+  isAutoDemoRunning?: boolean;
+  autoDemoProgressSec?: number;
+  onToggleAutoDemo?: () => void;
 }
 
 const DIMENSION_LABELS: ReadonlyArray<{
@@ -49,6 +52,9 @@ export function StageSwitcher({
   onChangePolarity,
   onToggleNegativeDimension,
   onReplaySplashAd,
+  isAutoDemoRunning = false,
+  autoDemoProgressSec = 0,
+  onToggleAutoDemo,
 }: StageSwitcherProps) {
   const is3D = mode !== 'image';
   const [showSubControls, setShowSubControls] = useState(false);
@@ -198,6 +204,31 @@ export function StageSwitcher({
         >
           子项
         </button>
+
+        {onToggleAutoDemo && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-3 w-px bg-white/20" />
+            <button
+              type="button"
+              onClick={onToggleAutoDemo}
+              aria-pressed={isAutoDemoRunning}
+              title={
+                isAutoDemoRunning
+                  ? '停止 46 秒自动录屏演示（或按 Esc 退出）'
+                  : '一键播放 46 秒标准化自动演示（确保 8 组正交录屏节奏完全一致）'
+              }
+              className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none tracking-wide transition-colors duration-150 ${
+                isAutoDemoRunning
+                  ? 'bg-white/25 font-medium text-white shadow-xs'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {isAutoDemoRunning
+                ? `停止 ${Math.min(46, Math.max(0, Math.round(autoDemoProgressSec)))}s`
+                : '自动演示'}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

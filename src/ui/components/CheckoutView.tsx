@@ -410,7 +410,7 @@ export function CheckoutView({
           <div className="flex items-center gap-[10px]">
             <IconCheckmark className="size-[16px] shrink-0 text-[rgba(255,255,255,0.92)]" />
             <span className="text-[14px] leading-[normal] font-normal text-[rgba(255,255,255,0.94)]">
-              价格全程一致，无附加费或默认勾选项
+              商品明细清晰&nbsp;&nbsp;支持开具电子发票
             </span>
           </div>
         </section>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProductItem } from './ProductCard';
 import {
   IconAppleLogo,
@@ -27,6 +27,7 @@ interface ApplePayConfirmModalProps {
   totalAmount: number;
   isNegativeMode?: boolean;
   modalPhase?: ModalPresencePhase;
+  autoConfirmSignal?: number;
   onCancel: () => void;
   onConfirmPay: (paidTotal: number) => void;
 }
@@ -71,6 +72,7 @@ export function ApplePayConfirmModal({
   totalAmount,
   isNegativeMode = false,
   modalPhase = 'entered',
+  autoConfirmSignal = 0,
   onCancel,
   onConfirmPay,
 }: ApplePayConfirmModalProps) {
@@ -78,6 +80,7 @@ export function ApplePayConfirmModal({
   const [isPasscodeMode, setIsPasscodeMode] = useState(false);
   const [confirmState, setConfirmState] = useState<'idle' | 'verifying' | 'done'>('idle');
   const confirmTimerRef = useRef<number | null>(null);
+  const lastHandledAutoConfirmRef = useRef(0);
 
   const isEnterFrom = modalPhase === 'enter-from';
   const isExiting = modalPhase === 'exiting';
@@ -95,7 +98,7 @@ export function ApplePayConfirmModal({
     };
   }, []);
 
-  const handleConfirmWithOpticId = () => {
+  const handleConfirmWithOpticId = useCallback(() => {
     if (confirmState !== 'idle') return;
     setConfirmState('verifying');
     confirmTimerRef.current = window.setTimeout(() => {
@@ -105,7 +108,17 @@ export function ApplePayConfirmModal({
         onConfirmPay(totalAmount);
       }, 220);
     }, 240);
-  };
+  }, [confirmState, onConfirmPay, totalAmount]);
+
+  useEffect(() => {
+    if (
+      autoConfirmSignal > 0 &&
+      autoConfirmSignal !== lastHandledAutoConfirmRef.current
+    ) {
+      lastHandledAutoConfirmRef.current = autoConfirmSignal;
+      handleConfirmWithOpticId();
+    }
+  }, [autoConfirmSignal, handleConfirmWithOpticId]);
 
   return (
     <div

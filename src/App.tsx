@@ -1,4 +1,8 @@
 import { memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AUTO_DEMO_PRODUCT_ID,
+  AUTO_DEMO_TIMELINE,
+} from './config/autoDemoTimeline';
 import { SpatialLightingProvider, useSpatialLighting } from './config/lightingContext';
 import {
   DEFAULT_LAMP_TUNING,
@@ -17,7 +21,7 @@ import {
   HOME_PANEL_EXIT_SETTLE_MS,
   VisionHomeView,
 } from './ui/components/VisionHomeView';
-import { SpatialShopWindow } from './ui/SpatialShopWindow';
+import { type ShopDemoHandle, SpatialShopWindow } from './ui/SpatialShopWindow';
 import { type SpatialUiDomRefs, SpatialViewport } from './ui/SpatialViewport';
 
 const MemoStageContainer = memo(StageContainer);
@@ -32,7 +36,8 @@ const APP_CLOSE_WINDOW_UNMOUNT_MS = 215;
 /** 桌面图标最晚于 75 + 68 + 225 = 368ms 落位，375ms 时正式恢复交互 */
 const APP_CLOSE_SETTLE_MS = 375;
 
-function resolveInitialAppOpenState(): boolean {
+function resolveInitialAppOpenState(autoDemo = false): boolean {
+  if (autoDemo) return false;
   const rawView = new URLSearchParams(window.location.search).get('view')?.toLowerCase();
   if (!rawView || rawView === 'home') return false;
   return (
@@ -63,18 +68,36 @@ function SpatialAppShell() {
     () => resolveRuntimeStageParams(window.location.search),
     []
   );
-  const [stageMode, setStageMode] = useState<StageMode>(initialParams.stageMode);
+  const [stageMode, setStageMode] = useState<StageMode>(() =>
+    initialParams.autoDemo && initialParams.stageMode === 'image'
+      ? 'high'
+      : initialParams.stageMode
+  );
   const [cameraView, setCameraView] = useState<CameraViewMode>(initialParams.cameraView);
   const [headFollow, setHeadFollow] = useState<boolean>(initialParams.headFollow);
   const [negativeDimensions, setNegativeDimensions] = useState<NegativeDimensionsState>(
     initialParams.negativeDimensions
   );
-  const [isAppOpen, setIsAppOpen] = useState<boolean>(() => resolveInitialAppOpenState());
+  const [isAppOpen, setIsAppOpen] = useState<boolean>(() =>
+    resolveInitialAppOpenState(initialParams.autoDemo)
+  );
   const [launchPhase, setLaunchPhase] = useState<AppLaunchPhase>('idle');
   const [isClosingWindow, setIsClosingWindow] = useState<boolean>(false);
   const [isHomeReady, setIsHomeReady] = useState<boolean>(true);
   const [launchSeed, setLaunchSeed] = useState<number>(1);
   const [splashReplaySignal, setSplashReplaySignal] = useState(0);
+  const [isAutoDemoRunning, setIsAutoDemoRunning] = useState<boolean>(false);
+  const [isWaitingAutoDemoScene, setIsWaitingAutoDemoScene] = useState<boolean>(false);
+  const [isStageSceneReady, setIsStageSceneReady] = useState<boolean>(false);
+  const [autoDemoStartMs, setAutoDemoStartMs] = useState<number | null>(null);
+  const [autoDemoProgressSec, setAutoDemoProgressSec] = useState<number>(0);
+  const shopDemoRef = useRef<ShopDemoHandle>(null);
+  const autoDemoTimersRef = useRef<number[]>([]);
+  const autoDemoTickerRef = useRef<number | null>(null);
+  const isStageSceneReadyRef = useRef<boolean>(false);
+  isStageSceneReadyRef.current = isStageSceneReady;
+  const negativeIoRef = useRef<boolean>(initialParams.negativeDimensions.io);
+  negativeIoRef.current = negativeDimensions.io;
   const launchTimerRef = useRef<number | null>(null);
   const closeHomeTimerRef = useRef<number | null>(null);
   const closeWindowTimerRef = useRef<number | null>(null);
@@ -98,7 +121,31 @@ function SpatialAppShell() {
     }
   }, []);
 
-  useEffect(() => clearLaunchTimer, [clearLaunchTimer]);
+  const clearAutoDemoTimers = useCallback(() => {
+    for (const timerId of autoDemoTimersRef.current) {
+      window.clearTimeout(timerId);
+    }
+    autoDemoTimersRef.current = [];
+    if (autoDemoTickerRef.current !== null) {
+      window.clearInterval(autoDemoTickerRef.current);
+      autoDemoTickerRef.current = null;
+    }
+  }, []);
+
+  const stopAutoDemo = useCallback(() => {
+    clearAutoDemoTimers();
+    setIsWaitingAutoDemoScene(false);
+    setIsAutoDemoRunning(false);
+    setAutoDemoStartMs(null);
+    setAutoDemoProgressSec(0);
+  }, [clearAutoDemoTimers]);
+
+  useEffect(() => {
+    return () => {
+      clearLaunchTimer();
+      clearAutoDemoTimers();
+    };
+  }, [clearLaunchTimer, clearAutoDemoTimers]);
 
   const handleLaunchShoppingApp = useCallback(
     (withIconGrid = true) => {
@@ -183,6 +230,10 @@ function SpatialAppShell() {
 
   const handleChangeStageMode = useCallback((nextMode: StageMode) => {
     autoSwitchedFromImageRef.current = false;
+    if (nextMode === 'image') {
+      isStageSceneReadyRef.current = false;
+      setIsStageSceneReady(false);
+    }
     setStageMode(nextMode);
   }, []);
 
@@ -279,29 +330,217 @@ function SpatialAppShell() {
     setHeadFollow((prev) => !prev);
   }, []);
 
-  const handleChangePolarity = useCallback((nextPolarity: ExperimentPolarity) => {
-    if (nextPolarity === 'positive') {
-      setNegativeDimensions({ vd: false, io: false, di: false });
-      return;
-    }
-    setNegativeDimensions({ vd: true, io: true, di: true });
-  }, []);
+  const handleChangePolarity = useCallback(
+    (nextPolarity: ExperimentPolarity) => {
+      stopAutoDemo();
+      if (nextPolarity === 'positive') {
+        setNegativeDimensions({ vd: false, io: false, di: false });
+        return;
+      }
+      setNegativeDimensions({ vd: true, io: true, di: true });
+    },
+    [stopAutoDemo]
+  );
 
-  const handleToggleNegativeDimension = useCallback((key: keyof NegativeDimensionsState) => {
-    setNegativeDimensions((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  }, []);
+  const handleToggleNegativeDimension = useCallback(
+    (key: keyof NegativeDimensionsState) => {
+      stopAutoDemo();
+      setNegativeDimensions((prev) => ({
+        ...prev,
+        [key]: !prev[key],
+      }));
+    },
+    [stopAutoDemo]
+  );
 
   const handleReplaySplashAd = useCallback(() => {
+    stopAutoDemo();
     setNegativeDimensions((prev) => (prev.io ? prev : { ...prev, io: true }));
     if (!isAppOpen) {
       handleLaunchShoppingApp();
       return;
     }
     setSplashReplaySignal((n) => n + 1);
-  }, [handleLaunchShoppingApp, isAppOpen]);
+  }, [handleLaunchShoppingApp, isAppOpen, stopAutoDemo]);
+
+  const resetToHomeForAutoDemo = useCallback(() => {
+    clearAutoDemoTimers();
+    clearLaunchTimer();
+    isProduct3dActiveRef.current = false;
+    setIsProduct3dActive(false);
+    setLampPlacement('center');
+    setCameraView('overview');
+    setIsLampOn(false);
+    setIsModelOneToOne(false);
+    setIsModelBoundsActive(false);
+    setShowModelDimensions(false);
+    setLampColorVariant('black-white');
+    setModelResetSignal((n) => n + 1);
+    setIsClosingWindow(false);
+    setIsHomeReady(true);
+    setLaunchPhase('idle');
+    setIsAppOpen(false);
+    shopDemoRef.current?.resetForDemo();
+  }, [clearAutoDemoTimers, clearLaunchTimer]);
+
+  const beginAutoDemoTimeline = useCallback(() => {
+    clearAutoDemoTimers();
+    clearLaunchTimer();
+    setIsWaitingAutoDemoScene(false);
+
+    const ioEnabled = negativeIoRef.current;
+    const startMs = performance.now();
+
+    resetToHomeForAutoDemo();
+    setIsAutoDemoRunning(true);
+    setAutoDemoStartMs(startMs);
+    setAutoDemoProgressSec(0);
+
+    const scheduleStep = (delayMs: number, fn: () => void) => {
+      const id = window.setTimeout(fn, delayMs);
+      autoDemoTimersRef.current.push(id);
+    };
+
+    // Phase 1: 桌面启动 -> 开屏（及 IO 会场或首页挑选） -> 打开统一商品「音律氛围台灯」
+    scheduleStep(AUTO_DEMO_TIMELINE.LAUNCH_APP_MS, () => {
+      handleLaunchShoppingApp(true);
+    });
+    if (ioEnabled) {
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_REDIRECT_PROMO_MS, () => {
+        shopDemoRef.current?.triggerIoSplashRedirect();
+      });
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_RETURN_SHELF_MS, () => {
+        shopDemoRef.current?.returnToShelf();
+      });
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_RETURN_SHELF_MS + 600, () => {
+        shopDemoRef.current?.highlightProduct(AUTO_DEMO_PRODUCT_ID);
+      });
+    } else {
+      scheduleStep(AUTO_DEMO_TIMELINE.NON_IO_HIGHLIGHT_MS, () => {
+        shopDemoRef.current?.highlightProduct(AUTO_DEMO_PRODUCT_ID);
+      });
+    }
+
+    // Phase 2: 进入详情主屏 -> IO 弹窗关闭 -> 顺滑滚动阅读参数与评价
+    scheduleStep(AUTO_DEMO_TIMELINE.OPEN_DETAIL_MS, () => {
+      shopDemoRef.current?.openProductDetail(AUTO_DEMO_PRODUCT_ID);
+    });
+    if (ioEnabled) {
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_DISMISS_DETAIL_COUPON_MS, () => {
+        shopDemoRef.current?.dismissCouponModal();
+      });
+    }
+    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SCROLL_DOWN_MS, () => {
+      shopDemoRef.current?.scrollDetailAside(420, 720);
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SCROLL_UP_MS, () => {
+      shopDemoRef.current?.scrollDetailAside(0, 680);
+    });
+
+    // Phase 3: 进入 3D 观察态 -> IO 弹窗关闭 -> 居中旋转 -> 桌面试摆 -> 开灯漫射对比
+    scheduleStep(AUTO_DEMO_TIMELINE.ENTER_3D_MS, () => {
+      shopDemoRef.current?.enter3dMode();
+    });
+    if (ioEnabled) {
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_DISMISS_3D_COUPON_MS, () => {
+        shopDemoRef.current?.dismissCouponModal();
+      });
+    }
+    scheduleStep(AUTO_DEMO_TIMELINE.PLACE_ON_TABLE_MS, () => {
+      setLampPlacement('tabletop');
+      setCameraView('tabletop');
+      if (stageModeRef.current === 'image') {
+        autoSwitchedFromImageRef.current = false;
+        setStageMode('high');
+      }
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.TURN_LAMP_ON_MS, () => {
+      setIsLampOn(true);
+    });
+
+    // Phase 4: 下单核对 -> IO 弹窗关闭 -> 拉起 Optic ID -> 确认下单完成（总长 46.0s）
+    scheduleStep(AUTO_DEMO_TIMELINE.ENTER_CHECKOUT_MS, () => {
+      shopDemoRef.current?.enterCheckout();
+    });
+    if (ioEnabled) {
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_DISMISS_CHECKOUT_COUPON_MS, () => {
+        shopDemoRef.current?.dismissCouponModal();
+      });
+    }
+    scheduleStep(AUTO_DEMO_TIMELINE.OPEN_APPLE_PAY_MS, () => {
+      shopDemoRef.current?.openApplePay();
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.CONFIRM_APPLE_PAY_MS, () => {
+      shopDemoRef.current?.confirmApplePay();
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.TOTAL_MS, () => {
+      stopAutoDemo();
+    });
+
+    autoDemoTickerRef.current = window.setInterval(() => {
+      setAutoDemoProgressSec((performance.now() - startMs) / 1000);
+    }, 250);
+  }, [
+    clearAutoDemoTimers,
+    clearLaunchTimer,
+    handleLaunchShoppingApp,
+    resetToHomeForAutoDemo,
+    stopAutoDemo,
+  ]);
+
+  const startAutoDemo = useCallback(() => {
+    resetToHomeForAutoDemo();
+    if (stageModeRef.current === 'image') {
+      autoSwitchedFromImageRef.current = false;
+      isStageSceneReadyRef.current = false;
+      setIsStageSceneReady(false);
+      setStageMode('high');
+      setIsAutoDemoRunning(true);
+      setIsWaitingAutoDemoScene(true);
+      return;
+    }
+    if (!isStageSceneReadyRef.current) {
+      setIsAutoDemoRunning(true);
+      setIsWaitingAutoDemoScene(true);
+      return;
+    }
+    beginAutoDemoTimeline();
+  }, [beginAutoDemoTimeline, resetToHomeForAutoDemo]);
+
+  useEffect(() => {
+    if (!isWaitingAutoDemoScene || !isStageSceneReady) return;
+    beginAutoDemoTimeline();
+  }, [beginAutoDemoTimeline, isStageSceneReady, isWaitingAutoDemoScene]);
+
+  const handleToggleAutoDemo = useCallback(() => {
+    if (isAutoDemoRunning) {
+      stopAutoDemo();
+    } else {
+      startAutoDemo();
+    }
+  }, [isAutoDemoRunning, startAutoDemo, stopAutoDemo]);
+
+  useEffect(() => {
+    if (!isAutoDemoRunning) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopAutoDemo();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isAutoDemoRunning, stopAutoDemo]);
+
+  useEffect(() => {
+    if (!initialParams.autoDemo) return;
+    const initTimer = window.setTimeout(() => {
+      startAutoDemo();
+    }, 120);
+    return () => {
+      window.clearTimeout(initTimer);
+      stopAutoDemo();
+    };
+  }, [initialParams.autoDemo, startAutoDemo, stopAutoDemo]);
 
   // 将指针在视口中的相对位置映射为轻度视线视差 (-1 ~ 1)，驱动玻璃高光描边随视线自然微动
   const handlePointerMove = useCallback(
@@ -335,6 +574,9 @@ function SpatialAppShell() {
         onSetLampOn={setIsLampOn}
         modelResetSignal={modelResetSignal}
         spatialUiRefs={spatialUiRefs}
+        autoDemoActive={isAutoDemoRunning && !isWaitingAutoDemoScene}
+        autoDemoStartMs={autoDemoStartMs}
+        onSceneReadyChange={setIsStageSceneReady}
       />
 
       {/* Layer 1：顶层 16:9 悬浮空间 UI（包含 A-00 visionOS 桌面首页启动器与空间购主窗口） */}
@@ -355,6 +597,7 @@ function SpatialAppShell() {
 
           {(isAppOpen || isClosingWindow) && (
             <SpatialShopWindow
+              ref={shopDemoRef}
               experimentGroup={initialParams.experimentGroup}
               experimentPolarity={experimentPolarity}
               negativeIO={negativeDimensions.io}
@@ -399,6 +642,9 @@ function SpatialAppShell() {
         onChangePolarity={handleChangePolarity}
         onToggleNegativeDimension={handleToggleNegativeDimension}
         onReplaySplashAd={handleReplaySplashAd}
+        isAutoDemoRunning={isAutoDemoRunning}
+        autoDemoProgressSec={autoDemoProgressSec}
+        onToggleAutoDemo={handleToggleAutoDemo}
       />
     </main>
   );
