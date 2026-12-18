@@ -287,10 +287,12 @@ export function DepthOfFieldBackgroundPass({
     const dpr = gl.getPixelRatio();
     const w = Math.max(1, Math.floor(size.width * dpr));
     const h = Math.max(1, Math.floor(size.height * dpr));
-    const hw = Math.max(1, Math.floor(w * 0.5));
-    const hh = Math.max(1, Math.floor(h * 0.5));
-    const qw = Math.max(1, Math.floor(w * 0.25));
-    const qh = Math.max(1, Math.floor(h * 0.25));
+    // 降采样柔焦金字塔无需超过 960px / 480px 宽度即可保持同等光学虚化质量，显著降低高分屏显存带宽
+    const halfScale = Math.min(0.5, 960 / Math.max(w, 1));
+    const hw = Math.max(1, Math.floor(w * halfScale));
+    const hh = Math.max(1, Math.floor(h * halfScale));
+    const qw = Math.max(1, Math.floor(hw * 0.5));
+    const qh = Math.max(1, Math.floor(hh * 0.5));
     bgCacheRef.current.dirty = true;
 
     const prev = targetsRef.current;
@@ -298,8 +300,9 @@ export function DepthOfFieldBackgroundPass({
     const depthTexture = new THREE.DepthTexture(w, h);
     depthTexture.type = THREE.UnsignedIntType;
 
+    // 烘焙客厅为 SDR Unlit 场景，使用 8-bit UnsignedByteType 相比 HalfFloatType 显存与带宽直接减半且画质一致
     const rtOpts: THREE.RenderTargetOptions = {
-      type: THREE.HalfFloatType,
+      type: THREE.UnsignedByteType,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
@@ -307,7 +310,7 @@ export function DepthOfFieldBackgroundPass({
     };
 
     const msaaSamples = gl.capabilities.isWebGL2
-      ? Math.min(4, gl.capabilities.maxSamples || 0)
+      ? Math.min(2, gl.capabilities.maxSamples || 0)
       : 0;
 
     const roomRT = new THREE.WebGLRenderTarget(w, h, {
@@ -350,6 +353,17 @@ export function DepthOfFieldBackgroundPass({
     invalidate();
   }, [gl, invalidate, size.height, size.width]);
 
+  // 空闲挂入时预编译景深后处理着色器，彻底消除首次点击「3D」时的主线程 GLSL 编译卡顿
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      gl.compile(postResources.downsampleScene, postResources.postCamera);
+      gl.compile(postResources.blurScene, postResources.postCamera);
+      gl.compile(postResources.compositeScene, postResources.postCamera);
+      gl.compile(postResources.lampCompositeScene, postResources.postCamera);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [gl, postResources]);
+
   useEffect(() => {
     invalidate();
   }, [enabled, invalidate, negativeVD, placementMode]);
@@ -382,11 +396,11 @@ export function DepthOfFieldBackgroundPass({
     const modeAlpha = 1 - Math.exp(-4.5 * dt);
     const targetDof = enabled ? PREVIEW_3D_DOF : DEFAULT_SUBTLE_DOF;
     let dofMoving = false;
-    if (Math.abs(dofAmountRef.current - targetDof) < 1e-4) {
+    if (Math.abs(dofAmountRef.current - targetDof) < 2e-3) {
       dofAmountRef.current = targetDof;
     } else {
       dofAmountRef.current = THREE.MathUtils.lerp(dofAmountRef.current, targetDof, alpha);
-      if (Math.abs(dofAmountRef.current - targetDof) < 1e-4) {
+      if (Math.abs(dofAmountRef.current - targetDof) < 2e-3) {
         dofAmountRef.current = targetDof;
       } else {
         dofMoving = true;
@@ -536,7 +550,6 @@ export function DepthOfFieldBackgroundPass({
     compositeMat.uniforms.uDofAmount.value = dofAmountRef.current;
 
     gl.setRenderTarget(null);
-    gl.clear(true, true, true);
     gl.render(compositeScene, postCamera);
 
     // Pass 5：仅在台灯实际可见时清除深度缓冲并在前景叠加清晰锐利的 3D 台灯与桌面光影

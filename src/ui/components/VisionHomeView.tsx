@@ -4,6 +4,7 @@ import {
   PLATFORM_BRAND_META,
   type PlatformBrand,
 } from '../../config/stageConfig';
+import { SpatialForegroundLayer } from '../SpatialViewport';
 import { SpatialPillLayers, usePillSpotlight } from './GazeHoverSpotlight';
 import { GlassSpecularBorder } from './GlassSpecularBorder';
 import { IconBagFill } from './SfIcons';
@@ -379,87 +380,89 @@ export function VisionHomeView({
         isLaunching ? 'z-20' : 'z-10'
       }`}
     >
-      {/* 左侧悬浮 visionOS Home Tab Bar（372:895） */}
-      <nav
-        aria-label="桌面视图切换栏"
-        data-node-id="372:895"
-        className={`absolute left-[236px] top-[450px] z-20 flex flex-col items-center gap-[12px] overflow-hidden rounded-[34px] px-[12px] py-[12px] ${
-          isLaunching
-            ? 'pointer-events-none animate-home-tabbar-exit'
-            : isClosing
-              ? 'pointer-events-none'
-              : 'pointer-events-auto'
-        }`}
-        style={{
-          transformOrigin:
-            isLaunching || isClosing
-              ? `${SCREEN_CENTER_X - TAB_BAR_LEFT}px ${SCREEN_CENTER_Y - TAB_BAR_TOP}px`
+      {/* 左侧悬浮 visionOS Home Tab Bar（372:895，挂载到靠前 3D 前景平面） */}
+      <SpatialForegroundLayer>
+        <nav
+          aria-label="桌面视图切换栏"
+          data-node-id="372:895"
+          className={`absolute left-[236px] top-[450px] z-20 flex flex-col items-center gap-[12px] overflow-hidden rounded-[34px] px-[12px] py-[12px] ${
+            isLaunching
+              ? 'pointer-events-none animate-home-tabbar-exit'
+              : isClosing
+                ? 'pointer-events-none'
+                : 'pointer-events-auto'
+          }`}
+          style={{
+            transformOrigin:
+              isLaunching || isClosing
+                ? `${SCREEN_CENTER_X - TAB_BAR_LEFT}px ${SCREEN_CENTER_Y - TAB_BAR_TOP}px`
+                : undefined,
+            transform: isClosing
+              ? `translate3d(0, 0, 0) scale(${isReturningGlassFrom ? 1.12 : 1})`
               : undefined,
-          transform: isClosing
-            ? `translate3d(0, 0, 0) scale(${isReturningGlassFrom ? 1.12 : 1})`
-            : undefined,
-          backgroundColor: isReturningGlassFrom
-            ? 'rgba(128, 128, 128, 0.08)'
-            : 'rgba(128, 128, 128, 0.3)',
-          backdropFilter: 'blur(50px) saturate(1.12)',
-          WebkitBackdropFilter: 'blur(50px) saturate(1.12)',
-          boxShadow: isReturningGlassFrom
-            ? '0 0 0 rgba(0, 0, 0, 0)'
-            : '0 10px 28px rgba(0, 0, 0, 0.14)',
-          transition: isClosing
-            ? 'transform 240ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease-out, box-shadow 220ms ease-out'
-            : undefined,
-        }}
-      >
-        <div
-          className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-200 ease-out"
-          style={{ opacity: isReturningGlassFrom ? 0 : 1 }}
+            backgroundColor: isReturningGlassFrom
+              ? 'rgba(128, 128, 128, 0.08)'
+              : 'rgba(128, 128, 128, 0.3)',
+            backdropFilter: 'blur(50px) saturate(1.12)',
+            WebkitBackdropFilter: 'blur(50px) saturate(1.12)',
+            boxShadow: isReturningGlassFrom
+              ? '0 0 0 rgba(0, 0, 0, 0)'
+              : '0 10px 28px rgba(0, 0, 0, 0.14)',
+            transition: isClosing
+              ? 'transform 240ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease-out, box-shadow 220ms ease-out'
+              : undefined,
+          }}
         >
-          <GlassSpecularBorder
-            strokeWidth={1.4}
-            roundedClassName="rounded-[34px]"
-            className="z-20"
-          />
-        </div>
+          <div
+            className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-200 ease-out"
+            style={{ opacity: isReturningGlassFrom ? 0 : 1 }}
+          >
+            <GlassSpecularBorder
+              strokeWidth={1.4}
+              roundedClassName="rounded-[34px]"
+              className="z-20"
+            />
+          </div>
 
-        <div
-          className="relative z-10 flex flex-col items-center gap-[12px] transition-opacity duration-200 ease-out"
-          style={{ opacity: isReturningGlassFrom ? 0 : 1 }}
-        >
-          {HOME_TABS.map((tab) => {
-            const isActive = tab.id === activeHomeTab;
-            const spot = getProps(tab.id);
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-label={tab.label}
-                aria-pressed={isActive}
-                onPointerEnter={(e) => updatePointer(tab.id, e)}
-                onPointerMove={(e) => updatePointer(tab.id, e)}
-                onPointerLeave={() => clearHover(tab.id)}
-                onClick={() => handleTabSelect(tab.id)}
-                className="relative z-10 flex size-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[100px] transition-opacity duration-150 active:opacity-85"
-              >
-                <SpatialPillLayers
-                  isActive={isActive}
-                  isHovered={spot.isHovered}
-                  x={spot.x}
-                  y={spot.y}
-                  hasCoords={spot.hasCoords}
-                  spotlightSize={56}
-                />
-                <img
-                  src={tab.iconUrl}
-                  alt={tab.label}
-                  draggable={false}
-                  className="relative z-10 size-[32px] object-contain"
-                />
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+          <div
+            className="relative z-10 flex flex-col items-center gap-[12px] transition-opacity duration-200 ease-out"
+            style={{ opacity: isReturningGlassFrom ? 0 : 1 }}
+          >
+            {HOME_TABS.map((tab) => {
+              const isActive = tab.id === activeHomeTab;
+              const spot = getProps(tab.id);
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-label={tab.label}
+                  aria-pressed={isActive}
+                  onPointerEnter={(e) => updatePointer(tab.id, e)}
+                  onPointerMove={(e) => updatePointer(tab.id, e)}
+                  onPointerLeave={() => clearHover(tab.id)}
+                  onClick={() => handleTabSelect(tab.id)}
+                  className="relative z-10 flex size-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[100px] transition-opacity duration-150 active:opacity-85"
+                >
+                  <SpatialPillLayers
+                    isActive={isActive}
+                    isHovered={spot.isHovered}
+                    x={spot.x}
+                    y={spot.y}
+                    hasCoords={spot.hasCoords}
+                    spotlightSize={56}
+                  />
+                  <img
+                    src={tab.iconUrl}
+                    alt={tab.label}
+                    draggable={false}
+                    className="relative z-10 size-[32px] object-contain"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </SpatialForegroundLayer>
 
       {/* 中央 App 图标网格（apps 视图）或 联系人/环境轻量提示面板 */}
       {activeHomeTab === 'apps' ? (

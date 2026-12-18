@@ -13,6 +13,7 @@ export type LampColorVariant = 'black-white' | 'orange-white';
 export type ExperimentGroup = 'A' | 'B' | 'C' | 'D';
 export type ExperimentPolarity = 'positive' | 'negative';
 export type PlatformBrand = 'A' | 'B';
+export type UiModuleMode = 'classic' | 'redesign';
 
 export const DEFAULT_PLATFORM_BRAND: PlatformBrand = 'A';
 
@@ -133,6 +134,18 @@ export const EXPERIMENT_VIDEO_PRESETS: readonly ExperimentVideoPreset[] = [
     dimensions: { vd: true, io: true, di: true },
   },
 ] as const;
+
+/** 对齐问卷 8 段视频的默认平台名平衡映射 */
+export const VIDEO_DEFAULT_BRAND: Record<ExperimentVideoId, PlatformBrand> = {
+  V1: 'A',
+  V2: 'B',
+  V3: 'B',
+  V4: 'A',
+  V5: 'B',
+  V6: 'A',
+  V7: 'A',
+  V8: 'B',
+};
 
 /**
  * 根据当前三开关布尔组合解析对应的 8 段实验视频预设（V1-V8）
@@ -286,6 +299,7 @@ export const DEFAULT_CAMERA_VIEW: CameraViewMode = 'overview';
 export const DEFAULT_HEAD_FOLLOW = false;
 export const DEFAULT_EXPERIMENT_GROUP: ExperimentGroup = 'A';
 export const DEFAULT_EXPERIMENT_POLARITY: ExperimentPolarity = 'positive';
+export const DEFAULT_UI_MODULE: UiModuleMode = 'classic';
 
 /** 本地 Draco 解码器目录（对应 public/draco/） */
 export const DRACO_DECODER_PATH = '/draco/';
@@ -488,6 +502,7 @@ export interface RuntimeStageParams {
   experimentPolarity: ExperimentPolarity;
   negativeDimensions: NegativeDimensionsState;
   brand: PlatformBrand;
+  uiModule: UiModuleMode;
   debug: boolean;
   autoDemo: boolean;
 }
@@ -641,6 +656,7 @@ export function resolveRuntimeStageParams(
   const rawPolarity = params.get('polarity')?.toLowerCase();
   const rawMode = params.get('mode')?.toLowerCase();
   const rawVideo = params.get('video')?.toUpperCase();
+  const rawUi = (params.get('ui') ?? params.get('module'))?.toLowerCase();
 
   let stageMode: StageMode;
   if (rawStage === 'image') {
@@ -707,6 +723,11 @@ export function resolveRuntimeStageParams(
       : 'positive';
 
   const debug = rawDebug === '1' || rawDebug === 'true';
+  const uiModule: UiModuleMode =
+    rawUi === 'redesign' || rawUi === 'new' || rawUi === 'atelier'
+      ? 'redesign'
+      : DEFAULT_UI_MODULE;
+
   const rawAutoDemo =
     parseOptionalBoolParam(params.get('demo')) ??
     parseOptionalBoolParam(params.get('autoplay'));
@@ -720,6 +741,7 @@ export function resolveRuntimeStageParams(
     experimentPolarity,
     negativeDimensions,
     brand,
+    uiModule,
     debug,
     autoDemo,
   };

@@ -15,7 +15,10 @@ import {
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, useEnvironment, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { computeAutoDemoYaw } from '../config/autoDemoTimeline';
+import {
+  computeAutoDemoCamera,
+  computeAutoDemoLampPose,
+} from '../config/autoDemoTimeline';
 import {
   DEFAULT_LAMP_TUNING,
   DEFAULT_SCENE_META,
@@ -54,6 +57,9 @@ import { extendGltfWithKtx2, primeKtx2Support } from './gltfLoaders';
 /** 视角跟随的最大轻微转头角度（模拟人眼看向屏幕边缘时头部不自觉的微小旋转） */
 const HEAD_FOLLOW_MAX_YAW_RAD = THREE.MathUtils.degToRad(2.4);
 const HEAD_FOLLOW_MAX_PITCH_RAD = THREE.MathUtils.degToRad(1.5);
+/** 自动演示/录制期间结合分阶段头部姿态与视线随动，形成自然的“眼动先于头动”联动 */
+const HEAD_FOLLOW_DEMO_MAX_YAW_RAD = THREE.MathUtils.degToRad(4.2);
+const HEAD_FOLLOW_DEMO_MAX_PITCH_RAD = THREE.MathUtils.degToRad(2.4);
 
 /** 滚轮同步变焦范围（1.0 为原始 50mm 全景构图，禁止缩小到 1.0 以下以免露出房间缺失墙面的裁剪缺口） */
 const ZOOM_MIN = 1.0;
@@ -1022,6 +1028,7 @@ function SpatialCameraRig({
   headFollow,
   lockCamera,
   keepUiFlat,
+  autoDemoActive = false,
   activePreset,
   resetSignal = 0,
   inputRef,
@@ -1032,6 +1039,7 @@ function SpatialCameraRig({
   headFollow: boolean;
   lockCamera: boolean;
   keepUiFlat: boolean;
+  autoDemoActive?: boolean;
   activePreset: CameraPresetConfig;
   resetSignal?: number;
   inputRef: MutableRefObject<FirstPersonInputState>;
@@ -1050,7 +1058,8 @@ function SpatialCameraRig({
   }, [activePreset.position, activePreset.target]);
 
   // 将空间 UI 固定锚定在场景最前方木桌正上方的 3D 世界坐标中（与木桌处于同一深度平面），
-  // 从而在镜头旋转、前后推移或切换机位时，UI 与最前方桌面保持严格相对静止
+  // 同时为 Tab Bar / 底部工具栏建立更靠前 0.08m 的平行前景平面（按透视距离等比微缩以保证默认正面视角 1:1 严丝合缝），
+  // 从而在右键切换相机视角时呈现出自然贴近且清晰的 Z 轴立体分层，同时不破坏毛玻璃 backdrop-filter。
   const uiWorldAnchor = useMemo(() => {
     const overviewPos = new THREE.Vector3(...meta.camera.position);
     const orient = computePresetOrientation(meta.camera.position, meta.camera.target);
@@ -1062,14 +1071,39 @@ function SpatialCameraRig({
       (tableCenterX - overviewPos.x) / Math.max(orient.forward.x, 0.1),
       1.5
     );
+    const tabForwardOffsetM = 0.08;
+    const foregroundDist = Math.max(anchorDist - tabForwardOffsetM, 0.8);
     const anchorPos = overviewPos.clone().addScaledVector(orient.forward, anchorDist);
-    return { overviewPos, overviewQuat, anchorPos, anchorDist };
+    const foregroundAnchorPos = overviewPos
+      .clone()
+      .addScaledVector(orient.forward, foregroundDist);
+    const foregroundScaleRatio = foregroundDist / anchorDist;
+    const tabletopAnchorDist = Math.max(
+      new THREE.Vector3(...TABLETOP_CAMERA_PRESET.position).distanceTo(
+        new THREE.Vector3(...TABLETOP_CAMERA_PRESET.target)
+      ),
+      1.2
+    );
+    const tabletopForegroundDist = Math.max(tabletopAnchorDist - tabForwardOffsetM, 0.8);
+    const tabletopForegroundScaleRatio = tabletopForegroundDist / tabletopAnchorDist;
+    return {
+      overviewPos,
+      overviewQuat,
+      anchorPos,
+      anchorDist,
+      foregroundAnchorPos,
+      foregroundScaleRatio,
+      tabletopAnchorDist,
+      tabletopForegroundDist,
+      tabletopForegroundScaleRatio,
+    };
   }, [meta.camera.position, meta.camera.target]);
 
   const initializedRef = useRef(false);
   const lastViewRef = useRef<CameraViewMode>(cameraView);
   const lastAngleRef = useRef<number>(135);
   const lastUiTransformRef = useRef<string>('');
+  const lastForegroundTransformRef = useRef<string>('');
 
   // 当前平滑后的机位基础位姿（不含用户拖拽偏移与跟随偏移）
   const basePosRef = useRef(presetGoal.position.clone());
@@ -1102,6 +1136,9 @@ function SpatialCameraRig({
   const renderCameraEulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
   const renderCameraQuatRef = useRef(new THREE.Quaternion());
   const camPosRef = useRef(new THREE.Vector3());
+  const baseForwardRef = useRef(new THREE.Vector3());
+  const activeAnchorPosRef = useRef(new THREE.Vector3());
+  const activeFgAnchorPosRef = useRef(new THREE.Vector3());
   const uiPosPxRef = useRef(new THREE.Vector3());
   const uiScaleRef = useRef(new THREE.Vector3(1, 1, 1));
   const uiMatrixPxRef = useRef(new THREE.Matrix4());
@@ -1159,7 +1196,7 @@ function SpatialCameraRig({
 
   useEffect(() => {
     invalidate();
-  }, [activePreset, cameraView, headFollow, invalidate, keepUiFlat, lockCamera, resetSignal]);
+  }, [activePreset, autoDemoActive, cameraView, headFollow, invalidate, keepUiFlat, lockCamera, resetSignal]);
 
   // 首次初始化固定 FOV 与基础位姿；切换机位时将用户拖拽/推拉平滑归零，过渡到新机位
   useEffect(() => {
@@ -1192,10 +1229,10 @@ function SpatialCameraRig({
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    // 桌面试摆与全景视角切换时采用柔和的电影级运镜阻尼，与台灯缓缓落桌动画自然衔接
+    // 桌面试摆与全景视角切换时采用柔和的电影级运镜阻尼；自动演示时放缓头部惯性阻尼，呈现自然的“眼动先于头动”滞后感
     const presetAlpha = 1 - Math.exp(-3.4 * dt);
-    const inputAlpha = 1 - Math.exp(-10.0 * dt);
-    const followAlpha = 1 - Math.exp(-4.8 * dt);
+    const inputAlpha = 1 - Math.exp(-(autoDemoActive ? 3.6 : 10.0) * dt);
+    const followAlpha = 1 - Math.exp(-(autoDemoActive ? 2.7 : 4.8) * dt);
     let isMoving = false;
 
     // 1. 平滑过渡机位基础位置与基础朝向（到达收敛阈值后精确吸附，彻底消除静止期残差导致景深缓存失效）
@@ -1239,16 +1276,14 @@ function SpatialCameraRig({
     if (lockCamera) {
       inputRef.current.targetDragYaw = 0;
       inputRef.current.targetDragPitch = 0;
-      inputRef.current.targetOrbitAzimuth = 0;
-      inputRef.current.targetOrbitElevation = 0;
       inputRef.current.targetZoom = 1;
     }
 
-    // 2. 平滑阻尼用户的左键原地拖拽旋转、右键绕桌面中心公转与光学变焦倍率
+    // 2. 平滑阻尼用户的左键原地拖拽旋转、右键绕桌面中心公转与光学变焦倍率（桌面试摆锁定时仍允许右键绕桌面中心公转调整相机）
     const goalDragYaw = lockCamera ? 0 : inputRef.current.targetDragYaw;
     const goalDragPitch = lockCamera ? 0 : inputRef.current.targetDragPitch;
-    const goalOrbitAzimuth = lockCamera ? 0 : inputRef.current.targetOrbitAzimuth;
-    const goalOrbitElevation = lockCamera ? 0 : inputRef.current.targetOrbitElevation;
+    const goalOrbitAzimuth = inputRef.current.targetOrbitAzimuth;
+    const goalOrbitElevation = inputRef.current.targetOrbitElevation;
     const goalZoom = lockCamera ? 1 : inputRef.current.targetZoom;
 
     if (Math.abs(smoothDragYawRef.current - goalDragYaw) < 1e-5) {
@@ -1322,11 +1357,14 @@ function SpatialCameraRig({
       }
     }
 
-    // 3. 平滑阻尼「跟随」模式的鼠标轻度转头偏移（桌面摆件模式下锁定镜头不晃动）
+    // 3. 平滑阻尼「跟随」模式的鼠标轻度转头偏移（自动演示/录制期间跟随模拟空间光标，桌面摆件模式下锁定镜头不晃动）
+    const demoCursor = spatialUiRefs.current?.demoCursorNorm;
+    const followSourceX = autoDemoActive && demoCursor ? demoCursor.x : pointerTargetRef.current.x;
+    const followSourceY = autoDemoActive && demoCursor ? demoCursor.y : pointerTargetRef.current.y;
     const targetFollowX =
-      !lockCamera && headFollow && !inputRef.current.isDragging ? pointerTargetRef.current.x : 0;
+      !lockCamera && headFollow && !inputRef.current.isDragging ? followSourceX : 0;
     const targetFollowY =
-      !lockCamera && headFollow && !inputRef.current.isDragging ? pointerTargetRef.current.y : 0;
+      !lockCamera && headFollow && !inputRef.current.isDragging ? followSourceY : 0;
 
     if (Math.abs(pointerSmoothRef.current.x - targetFollowX) < 1e-5) {
       pointerSmoothRef.current.x = targetFollowX;
@@ -1420,8 +1458,12 @@ function SpatialCameraRig({
       isMoving = true;
     }
 
-    const followYaw = -pointerSmoothRef.current.x * HEAD_FOLLOW_MAX_YAW_RAD;
-    const followPitch = -pointerSmoothRef.current.y * HEAD_FOLLOW_MAX_PITCH_RAD;
+    const followMaxYaw = autoDemoActive ? HEAD_FOLLOW_DEMO_MAX_YAW_RAD : HEAD_FOLLOW_MAX_YAW_RAD;
+    const followMaxPitch = autoDemoActive
+      ? HEAD_FOLLOW_DEMO_MAX_PITCH_RAD
+      : HEAD_FOLLOW_MAX_PITCH_RAD;
+    const followYaw = -pointerSmoothRef.current.x * followMaxYaw;
+    const followPitch = -pointerSmoothRef.current.y * followMaxPitch;
     const clampedOffsetYaw = THREE.MathUtils.clamp(
       smoothDragYawRef.current + followYaw,
       bounds.minYaw,
@@ -1448,51 +1490,109 @@ function SpatialCameraRig({
     }
     camera.updateMatrixWorld();
 
-    // 6. 将固定锚定在最前方木桌正上方的 UI 平面按当前变焦焦距投影到相机局部空间
+    // 6. 将主窗口平面（z = 0）与靠前 Tab/工具栏前景平面（z = +0.08m）分别按当前变焦焦距投影到相机局部空间
     const uiEl = spatialUiRefs.current?.objectEl;
-    if (uiEl) {
+    const fgEl = spatialUiRefs.current?.foregroundEl;
+    if (uiEl || fgEl) {
+      const useBasePoseAnchor = cameraView === 'tabletop';
+      const refCamPos = useBasePoseAnchor ? basePosRef.current : uiWorldAnchor.overviewPos;
+      const refCamQuat = useBasePoseAnchor ? baseQuatRef.current : uiWorldAnchor.overviewQuat;
+      const activeAnchorDist = useBasePoseAnchor
+        ? uiWorldAnchor.tabletopAnchorDist
+        : uiWorldAnchor.anchorDist;
+      const activeFgScaleRatio = useBasePoseAnchor
+        ? uiWorldAnchor.tabletopForegroundScaleRatio
+        : uiWorldAnchor.foregroundScaleRatio;
+
       // pixelsPerMeter 固定以基准焦距计算（保证 UI 世界物理尺寸恒定），fovPx 随当前变焦倍率同步放大/缩小
       const baseFovPx = size.height / (2 * baseHalfTan);
       const fovPx = baseFovPx * currentZoom;
-      const pixelsPerMeter = baseFovPx / uiWorldAnchor.anchorDist;
+      const pixelsPerMeter = baseFovPx / activeAnchorDist;
       const baseScale = Math.min(
         size.width / DESIGN_CANVAS.width,
         size.height / DESIGN_CANVAS.height
       );
 
-      const isOverviewNeutral =
+      const isAnchorNeutral =
         keepUiFlat ||
         (Math.abs(currentZoom - 1) < 1e-4 &&
-          camPosRef.current.distanceToSquared(uiWorldAnchor.overviewPos) < 1e-6 &&
-          1 - Math.abs(renderCameraQuatRef.current.dot(uiWorldAnchor.overviewQuat)) < 1e-7);
+          camPosRef.current.distanceToSquared(refCamPos) < 1e-6 &&
+          1 - Math.abs(renderCameraQuatRef.current.dot(refCamQuat)) < 1e-7);
 
-      let nextTransform: string;
-      if (isOverviewNeutral) {
-        nextTransform = `scale(${baseScale}) translate(-50%, -50%)`;
+      if (isAnchorNeutral) {
+        const neutralTransform = `scale(${baseScale}) translate(-50%, -50%)`;
+        if (uiEl && neutralTransform !== lastUiTransformRef.current) {
+          lastUiTransformRef.current = neutralTransform;
+          uiEl.style.transform = neutralTransform;
+        }
+        if (fgEl && neutralTransform !== lastForegroundTransformRef.current) {
+          lastForegroundTransformRef.current = neutralTransform;
+          fgEl.style.transform = neutralTransform;
+        }
       } else {
-        uiPosPxRef.current
-          .copy(uiWorldAnchor.anchorPos)
-          .sub(camPosRef.current)
-          .multiplyScalar(pixelsPerMeter);
+        if (useBasePoseAnchor) {
+          baseForwardRef.current.set(0, 0, -1).applyQuaternion(baseQuatRef.current);
+          activeAnchorPosRef.current
+            .copy(basePosRef.current)
+            .addScaledVector(baseForwardRef.current, activeAnchorDist);
+          activeFgAnchorPosRef.current
+            .copy(basePosRef.current)
+            .addScaledVector(baseForwardRef.current, uiWorldAnchor.tabletopForegroundDist);
+        } else {
+          activeAnchorPosRef.current.copy(uiWorldAnchor.anchorPos);
+          activeFgAnchorPosRef.current.copy(uiWorldAnchor.foregroundAnchorPos);
+        }
 
-        tempQuatRef.current.copy(renderCameraQuatRef.current).invert();
-        uiPosPxRef.current.applyQuaternion(tempQuatRef.current);
-        tempQuatRef.current.multiply(uiWorldAnchor.overviewQuat);
-        uiScaleRef.current.set(baseScale, baseScale, baseScale);
-        uiMatrixPxRef.current.compose(
-          uiPosPxRef.current,
-          tempQuatRef.current,
-          uiScaleRef.current
-        );
+        if (uiEl) {
+          uiPosPxRef.current
+            .copy(activeAnchorPosRef.current)
+            .sub(camPosRef.current)
+            .multiplyScalar(pixelsPerMeter);
 
-        nextTransform = `perspective(${fovPx}px) translateZ(${fovPx}px) ${getRelativeObjectCSSMatrix(
-          uiMatrixPxRef.current
-        )} translate(-50%, -50%)`;
-      }
+          tempQuatRef.current.copy(renderCameraQuatRef.current).invert();
+          uiPosPxRef.current.applyQuaternion(tempQuatRef.current);
+          tempQuatRef.current.multiply(refCamQuat);
+          uiScaleRef.current.set(baseScale, baseScale, baseScale);
+          uiMatrixPxRef.current.compose(
+            uiPosPxRef.current,
+            tempQuatRef.current,
+            uiScaleRef.current
+          );
 
-      if (nextTransform !== lastUiTransformRef.current) {
-        lastUiTransformRef.current = nextTransform;
-        uiEl.style.transform = nextTransform;
+          const nextTransform = `perspective(${fovPx}px) translateZ(${fovPx}px) ${getRelativeObjectCSSMatrix(
+            uiMatrixPxRef.current
+          )} translate(-50%, -50%)`;
+          if (nextTransform !== lastUiTransformRef.current) {
+            lastUiTransformRef.current = nextTransform;
+            uiEl.style.transform = nextTransform;
+          }
+        }
+
+        if (fgEl) {
+          uiPosPxRef.current
+            .copy(activeFgAnchorPosRef.current)
+            .sub(camPosRef.current)
+            .multiplyScalar(pixelsPerMeter);
+
+          tempQuatRef.current.copy(renderCameraQuatRef.current).invert();
+          uiPosPxRef.current.applyQuaternion(tempQuatRef.current);
+          tempQuatRef.current.multiply(refCamQuat);
+          const fgScale = baseScale * activeFgScaleRatio;
+          uiScaleRef.current.set(fgScale, fgScale, fgScale);
+          uiMatrixPxRef.current.compose(
+            uiPosPxRef.current,
+            tempQuatRef.current,
+            uiScaleRef.current
+          );
+
+          const nextFgTransform = `perspective(${fovPx}px) translateZ(${fovPx}px) ${getRelativeObjectCSSMatrix(
+            uiMatrixPxRef.current
+          )} translate(-50%, -50%)`;
+          if (nextFgTransform !== lastForegroundTransformRef.current) {
+            lastForegroundTransformRef.current = nextFgTransform;
+            fgEl.style.transform = nextFgTransform;
+          }
+        }
       }
     }
 
@@ -1659,20 +1759,40 @@ export function ThreeStage({
     requestRender();
   }, [modelResetSignal, lampPlacement, showProduct, requestRender]);
 
-  // 自动演示录屏模式：按统一时间轴逐帧平滑驱动台灯旋转角，确保 8 组正交对比视频转动轨迹 100% 一致
+  // 自动演示录屏模式：全程按统一时间轴平滑驱动第一人称观察镜头（环顾客厅 + 呼吸微动 + 桌面试摆绕看）
+  // 并在 3D 商品预览阶段同步驱动台灯水平旋转、俯仰倾角与推近缩放，确保 8 组正交对比视频轨迹 100% 一致
   useEffect(() => {
-    if (!autoDemoActive || !showProduct || autoDemoStartMs === null) {
+    if (!autoDemoActive || autoDemoStartMs === null) {
       return;
     }
     let rafId = 0;
     const step = () => {
       const elapsedMs = performance.now() - autoDemoStartMs;
-      centerGestureRef.current.targetYaw = computeAutoDemoYaw(elapsedMs);
+      const camPose = computeAutoDemoCamera(elapsedMs);
+      inputRef.current.targetDragYaw = camPose.dragYaw;
+      inputRef.current.targetDragPitch = camPose.dragPitch;
+      inputRef.current.targetOrbitAzimuth = camPose.orbitAzimuth;
+      inputRef.current.targetOrbitElevation = camPose.orbitElevation;
+
+      if (showProduct) {
+        const lampPose = computeAutoDemoLampPose(elapsedMs);
+        centerGestureRef.current.targetYaw = lampPose.yaw;
+        centerGestureRef.current.targetPitch = lampPose.pitch;
+        centerGestureRef.current.targetScale = lampPose.scale;
+      }
+
       requestRender();
       rafId = window.requestAnimationFrame(step);
     };
     rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      inputRef.current.targetDragYaw = 0;
+      inputRef.current.targetDragPitch = 0;
+      inputRef.current.targetOrbitAzimuth = 0;
+      inputRef.current.targetOrbitElevation = 0;
+      requestRender();
+    };
   }, [autoDemoActive, showProduct, autoDemoStartMs, requestRender]);
 
   useEffect(() => {
@@ -1846,11 +1966,11 @@ export function ThreeStage({
   }, [sceneMeta.camera, cameraView]);
 
   // 拖拽手势：
-  // - 桌面 3D 查看模式：镜头与客厅场景保持完全静止，左键拖拽原地旋转台灯模型；
-  // - 居中 3D 展示模式：左键拖拽顺滑旋转页面中央台灯（360° 水平旋转 + 俯仰倾角）；
-  // - 客厅/桌面预览模式：
-  //   - 左键拖拽：第一人称原地调整相机视角（相机位置不变）；
-  //   - 右键拖拽：以桌面中心为圆心公转调整相机位置与观察角度。
+  // - 右键拖拽（含普通预览与 3D 商品预览）：以桌面中心为圆心公转调整相机位置与观察角度；
+  // - 左键拖拽：
+  //   - 桌面 3D 查看模式：原地旋转台灯模型；
+  //   - 居中 3D 展示模式：顺滑旋转页面中央台灯（360° 水平旋转 + 俯仰倾角）；
+  //   - 客厅/桌面预览模式：第一人称原地调整相机视角（相机位置不变）。
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (isScalingBoundsRef.current) return;
     let dragMode: 'look' | 'orbit' | 'model-center' | 'model-tabletop' | null = null;
@@ -1862,7 +1982,7 @@ export function ThreeStage({
       } else {
         dragMode = 'look';
       }
-    } else if (e.button === 2 && !isModelInspect) {
+    } else if (e.button === 2) {
       dragMode = 'orbit';
     }
     if (!dragMode) return;
@@ -2035,9 +2155,9 @@ export function ThreeStage({
       onPointerCancel={endDrag}
       onDoubleClick={handleDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
-      className={`fixed inset-0 z-0 h-full w-full touch-none bg-white ${
-        isDraggingUi ? 'cursor-grabbing' : 'cursor-grab'
-      }`}
+      className={`fixed inset-0 z-0 h-full w-full touch-none ${
+        modelReady ? 'bg-white' : 'bg-transparent'
+      } ${isDraggingUi ? 'cursor-grabbing' : 'cursor-grab'}`}
     >
       <ThreeErrorBoundary
         resetKey={quality}
@@ -2047,7 +2167,10 @@ export function ThreeStage({
           </div>
         }
       >
-        <div className="h-full w-full">
+        <div
+          className="h-full w-full transition-opacity duration-200 ease-out"
+          style={{ opacity: modelReady ? 1 : 0 }}
+        >
         <Canvas
           frameloop="demand"
           shadows="percentage"
@@ -2078,7 +2201,8 @@ export function ThreeStage({
             cameraView={cameraView}
             headFollow={headFollow}
             lockCamera={isTabletopModelInspect}
-            keepUiFlat={showProduct}
+            keepUiFlat={false}
+            autoDemoActive={autoDemoActive}
             activePreset={activePreset}
             resetSignal={modelResetSignal}
             inputRef={inputRef}
@@ -2118,7 +2242,10 @@ export function ThreeStage({
             elevationDeg={lampTuning.keyLightElevationDeg}
             color={lightColor}
             intensity={isVisualDistorted ? 1.55 : 1.45}
-            castShadow={(showProduct || allModelsFailed) && !isVisualDistorted}
+            castShadow={
+              ((showProduct && lampPlacement === 'tabletop') || allModelsFailed) &&
+              !isVisualDistorted
+            }
           />
 
           {/* HDR 客厅环境贴图（独立错误边界，负向 VD 时关闭环境光反射以呈现光影割裂的塑料感） */}

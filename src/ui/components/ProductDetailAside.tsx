@@ -35,9 +35,9 @@ function buildCoreSpecCells(productId: string): readonly CoreSpecCell[] {
   if (productId === 'lamp-acoustic-glow') {
     return [
       { label: '整体尺寸', value: '高 387mm / 直径 267mm' },
+      { label: '净重与材质', value: '3.10 公斤 / 磨砂玻璃' },
       { label: '光源功率', value: '最大 15W 暖白 LED' },
       { label: '电源线长', value: '200 厘米（插电款）' },
-      { label: '净重与材质', value: '3.10 公斤 / 磨砂玻璃' },
     ];
   }
 
@@ -54,8 +54,10 @@ function buildCoreSpecCells(productId: string): readonly CoreSpecCell[] {
       ? chosenSizes.map((r) => `${r.label} ${r.value}`).join(' / ')
       : '详情见完整参数';
 
+  const chosenSizeLabels = new Set(chosenSizes.map((r) => r.label));
   const powerOrLoadRow =
     findMatchingSpecRow(specs.dimensions, ['瓦数', '功率', '流明', '承重', '色温']) ??
+    specs.dimensions.find((row) => !chosenSizeLabels.has(row.label)) ??
     specs.dimensions[0];
   const cordOrWeightRow =
     findMatchingSpecRow(specs.dimensions, ['线长']) ??
@@ -66,18 +68,18 @@ function buildCoreSpecCells(productId: string): readonly CoreSpecCell[] {
   return [
     { label: '整体尺寸', value: sizeValue },
     {
+      label: '主要材质',
+      value: primaryMaterial
+        ? `${primaryMaterial.label} ${primaryMaterial.value}`
+        : '金属 / 复合材质',
+    },
+    {
       label: powerOrLoadRow?.label ?? '核心规格',
       value: powerOrLoadRow?.value ?? '标准配置',
     },
     {
       label: cordOrWeightRow?.label ?? '规格重量',
       value: cordOrWeightRow?.value ?? '详情见完整参数',
-    },
-    {
-      label: '主要材质',
-      value: primaryMaterial
-        ? `${primaryMaterial.label} ${primaryMaterial.value}`
-        : '金属 / 复合材质',
     },
   ];
 }
@@ -252,7 +254,7 @@ export function ProductDetailAside({
                 <span className="text-[22px] leading-[24px] font-medium">¥</span>
                 <span className="text-[32px] leading-[36px] font-semibold">{product.price}</span>
               </div>
-              <span className="corner-superellipse flex h-[24px] items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(255,255,255,0.55)] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-white">
+              <span className="flex h-[24px] items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(255,255,255,0.55)] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-white">
                 限时专享价
               </span>
             </div>
@@ -272,7 +274,7 @@ export function ProductDetailAside({
           className="flex w-[438px] shrink-0 flex-col items-start gap-[8px]"
         >
           <div className="flex w-full items-start gap-[8px]">
-            <span className="corner-superellipse flex h-[24px] shrink-0 items-center justify-center rounded-[12px] bg-[#d93025] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+            <span className="flex h-[24px] shrink-0 items-center justify-center rounded-[12px] bg-[#d93025] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
               热卖
             </span>
             <h1 className="min-w-0 flex-1 text-[18px] leading-[24px] font-medium text-[rgba(255,255,255,0.96)]">
@@ -303,7 +305,7 @@ export function ProductDetailAside({
         <section
           data-node-id="528:1164"
           data-name="Ranking Platter"
-          className="corner-superellipse relative flex h-[48px] w-[438px] shrink-0 items-center justify-between overflow-hidden rounded-[24px] border border-[rgba(255,255,255,0.24)] pl-[16px] pr-[60px]"
+          className="relative flex h-[48px] w-[438px] shrink-0 items-center justify-between overflow-hidden rounded-[24px] border border-[rgba(255,255,255,0.24)] pl-[16px] pr-[60px]"
         >
           <img
             src="/assets/negative/ranking-platter.png"
@@ -312,7 +314,7 @@ export function ProductDetailAside({
             className="pointer-events-none absolute inset-0 size-full object-cover"
           />
           <div className="relative z-10 flex items-center gap-[8px]">
-            <span className="corner-superellipse flex h-[24px] items-center justify-center rounded-[12px] bg-[#ff6842] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+            <span className="flex h-[24px] items-center justify-center rounded-[12px] bg-[#ff6842] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
               TOP 1
             </span>
             <span className="text-[15px] leading-normal font-medium whitespace-nowrap text-[#5c3a0e]">
@@ -420,10 +422,10 @@ export function ProductDetailAside({
               <span className="text-[15px] leading-normal font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
                 评价 1.2万+
               </span>
-              <span className="corner-superellipse flex h-[24px] items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(255,255,255,0.4)] bg-[rgba(255,255,255,0.06)] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+              <span className="flex h-[24px] items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(255,255,255,0.4)] bg-[rgba(255,255,255,0.06)] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
                 颜值绝了
               </span>
-              <span className="corner-superellipse flex h-[24px] items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(255,255,255,0.4)] bg-[rgba(255,255,255,0.06)] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+              <span className="flex h-[24px] items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(255,255,255,0.4)] bg-[rgba(255,255,255,0.06)] px-[8px] py-[4px] text-[13px] leading-[16px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
                 闭眼冲
               </span>
             </div>
@@ -524,15 +526,17 @@ export function ProductDetailAside({
             const isTopRow = index < 2;
             return (
               <div
-                key={cell.label}
-                className={`flex h-[64px] flex-col justify-center gap-[4px] px-[20px] py-[12px] ${
-                  isTopRow ? 'border-b border-[rgba(255,255,255,0.08)]' : ''
+                key={`${cell.label}-${index}`}
+                className={`flex flex-col justify-start px-[20px] ${
+                  isTopRow
+                    ? 'min-h-[72px] gap-[6px] border-b border-[rgba(255,255,255,0.08)] py-[14px]'
+                    : 'gap-[4px] py-[11px]'
                 } ${!isRightCol ? 'border-r border-[rgba(255,255,255,0.08)]' : ''}`}
               >
                 <span className="text-[11.5px] leading-[16px] text-[rgba(255,255,255,0.55)]">
                   {cell.label}
                 </span>
-                <span className="text-[13px] leading-[20px] font-medium text-[rgba(255,255,255,0.94)]">
+                <span className="break-words text-[13px] leading-[19px] font-medium text-[rgba(255,255,255,0.94)]">
                   {cell.value}
                 </span>
               </div>
@@ -582,12 +586,13 @@ export function ProductDetailAside({
         data-node-id="528:1089"
         className="corner-superellipse flex w-full shrink-0 flex-col overflow-hidden rounded-[24px] bg-[rgba(0,0,0,0.22)]"
       >
-        <div className="flex h-[44px] w-full items-center justify-between border-b border-[rgba(255,255,255,0.12)] px-[20px]">
+        <div className="flex h-[44px] w-full items-center justify-between border-b border-[rgba(255,255,255,0.12)] pl-[20px] pr-[16px]">
           <span className="text-[14.5px] leading-[20px] font-medium text-[rgba(255,255,255,0.96)]">
             用户评价
           </span>
-          <span className="text-[12.5px] leading-[18px] text-[rgba(255,255,255,0.64)]">
-            综合 4.8 分  真实反馈
+          <span className="flex items-center gap-[4px] text-[12.5px] leading-[20px] text-[rgba(255,255,255,0.68)]">
+            <span>综合 4.8 分</span>
+            <IconChevronForward className="size-[14px]" />
           </span>
         </div>
 

@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { type RefObject, useCallback, useEffect, useState } from 'react';
 import type {
   CameraViewMode,
   LampColorVariant,
@@ -32,8 +32,8 @@ interface StageContainerProps {
 
 /**
  * 底层 Layer 0 空间舞台容器
- * 支持在「高质（V2X2）」「低质（V1）」与「静图（原始占位图）」之间切换，
- * 并透传摄像头视角模式（全景 / 桌面）、台灯呈现模式（居中悬空 / 落桌）、配色、1:1 比例、外框缩放、尺寸标注、开关灯状态、负向 3D 失真开关、调试开关及空间 UI 同步句柄。
+ * 支持在「高质（V2X2）」「低质（V1）」与「静图（原始占位图）」之间切换；
+ * 从静图切入 3D 时保留静图垫底，待 3D 首帧渲染就绪后再无缝显现，避免白屏闪跳。
  */
 export function StageContainer({
   mode,
@@ -55,30 +55,49 @@ export function StageContainer({
   autoDemoStartMs = null,
   onSceneReadyChange,
 }: StageContainerProps) {
+  const [isThreeReady, setIsThreeReady] = useState(false);
+
+  useEffect(() => {
+    if (mode === 'image') {
+      setIsThreeReady(false);
+    }
+  }, [mode]);
+
+  const handleSceneReadyChange = useCallback(
+    (ready: boolean) => {
+      setIsThreeReady(ready);
+      onSceneReadyChange?.(ready);
+    },
+    [onSceneReadyChange]
+  );
+
   if (mode === 'image') {
     return <ImageBackdrop />;
   }
 
   return (
-    <ThreeStage
-      quality={mode}
-      cameraView={cameraView}
-      headFollow={headFollow}
-      debug={debug}
-      negativeVD={negativeVD}
-      showProduct={showProduct}
-      lampPlacement={lampPlacement}
-      lampColorVariant={lampColorVariant}
-      isOneToOne={isOneToOne}
-      showBounds={showBounds}
-      showDimensions={showDimensions}
-      isLampOn={isLampOn}
-      onSetLampOn={onSetLampOn}
-      modelResetSignal={modelResetSignal}
-      spatialUiRefs={spatialUiRefs}
-      autoDemoActive={autoDemoActive}
-      autoDemoStartMs={autoDemoStartMs}
-      onSceneReadyChange={onSceneReadyChange}
-    />
+    <>
+      {!isThreeReady && <ImageBackdrop />}
+      <ThreeStage
+        quality={mode}
+        cameraView={cameraView}
+        headFollow={headFollow}
+        debug={debug}
+        negativeVD={negativeVD}
+        showProduct={showProduct}
+        lampPlacement={lampPlacement}
+        lampColorVariant={lampColorVariant}
+        isOneToOne={isOneToOne}
+        showBounds={showBounds}
+        showDimensions={showDimensions}
+        isLampOn={isLampOn}
+        onSetLampOn={onSetLampOn}
+        modelResetSignal={modelResetSignal}
+        spatialUiRefs={spatialUiRefs}
+        autoDemoActive={autoDemoActive}
+        autoDemoStartMs={autoDemoStartMs}
+        onSceneReadyChange={handleSceneReadyChange}
+      />
+    </>
   );
 }

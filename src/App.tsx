@@ -1,20 +1,37 @@
 import { memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AUTO_DEMO_DURATION_MS,
   AUTO_DEMO_PRODUCT_ID,
   AUTO_DEMO_TIMELINE,
 } from './config/autoDemoTimeline';
 import { SpatialLightingProvider, useSpatialLighting } from './config/lightingContext';
 import {
   DEFAULT_LAMP_TUNING,
+  EXPERIMENT_VIDEO_PRESETS,
+  VIDEO_DEFAULT_BRAND,
+  resolveExperimentVideoPreset,
   resolveRuntimeStageParams,
   type CameraViewMode,
   type ExperimentPolarity,
+  type ExperimentVideoPreset,
   type LampColorVariant,
   type LampPlacementMode,
   type NegativeDimensionsState,
   type PlatformBrand,
   type StageMode,
+  type UiModuleMode,
 } from './config/stageConfig';
+import {
+  TabSegmentRecorder,
+  buildBatchManifestText,
+  formatBatchZipFilename,
+  formatRecordingFilename,
+  requestTabCaptureStream,
+  stopCaptureStream,
+  triggerBlobDownload,
+  type BatchRecordedManifestItem,
+} from './utils/autoRecorder';
+import { createZipBlob, type ZipInputEntry } from './utils/zipBuilder';
 import { StageContainer } from './stage/StageContainer';
 import { SpatialCursor } from './ui/components/SpatialCursor';
 import { StageSwitcher } from './ui/components/StageSwitcher';
@@ -23,6 +40,7 @@ import {
   HOME_PANEL_EXIT_SETTLE_MS,
   VisionHomeView,
 } from './ui/components/VisionHomeView';
+import { RedesignShopWindow } from './ui/redesign/RedesignShopWindow';
 import { type ShopDemoHandle, SpatialShopWindow } from './ui/SpatialShopWindow';
 import { type SpatialUiDomRefs, SpatialViewport } from './ui/SpatialViewport';
 
@@ -38,8 +56,12 @@ const APP_CLOSE_WINDOW_UNMOUNT_MS = 215;
 /** 桌面图标最晚于 75 + 68 + 225 = 368ms 落位，375ms 时正式恢复交互 */
 const APP_CLOSE_SETTLE_MS = 375;
 
-function resolveInitialAppOpenState(autoDemo = false): boolean {
+function resolveInitialAppOpenState(
+  autoDemo = false,
+  uiModule: UiModuleMode = 'classic'
+): boolean {
   if (autoDemo) return false;
+  if (uiModule === 'redesign') return true;
   const rawView = new URLSearchParams(window.location.search).get('view')?.toLowerCase();
   if (!rawView || rawView === 'home') return false;
   return (
@@ -81,8 +103,9 @@ function SpatialAppShell() {
     initialParams.negativeDimensions
   );
   const [platformBrand, setPlatformBrand] = useState<PlatformBrand>(initialParams.brand);
+  const [uiModule, setUiModule] = useState<UiModuleMode>(initialParams.uiModule);
   const [isAppOpen, setIsAppOpen] = useState<boolean>(() =>
-    resolveInitialAppOpenState(initialParams.autoDemo)
+    resolveInitialAppOpenState(initialParams.autoDemo, initialParams.uiModule)
   );
   const [launchPhase, setLaunchPhase] = useState<AppLaunchPhase>('idle');
   const [isClosingWindow, setIsClosingWindow] = useState<boolean>(false);
@@ -94,6 +117,9 @@ function SpatialAppShell() {
   const [isStageSceneReady, setIsStageSceneReady] = useState<boolean>(false);
   const [autoDemoStartMs, setAutoDemoStartMs] = useState<number | null>(null);
   const [autoDemoProgressSec, setAutoDemoProgressSec] = useState<number>(0);
+  const [isAutoRecording, setIsAutoRecording] = useState<boolean>(false);
+  const [isPackingZip, setIsPackingZip] = useState<boolean>(false);
+  const [packingZipCount, setPackingZipCount] = useState<number>(0);
   const shopDemoRef = useRef<ShopDemoHandle>(null);
   const autoDemoTimersRef = useRef<number[]>([]);
   const autoDemoTickerRef = useRef<number | null>(null);
@@ -101,6 +127,34 @@ function SpatialAppShell() {
   isStageSceneReadyRef.current = isStageSceneReady;
   const negativeIoRef = useRef<boolean>(initialParams.negativeDimensions.io);
   negativeIoRef.current = negativeDimensions.io;
+  const isAutoRecordingRef = useRef<boolean>(false);
+  isAutoRecordingRef.current = isAutoRecording;
+  const isPackingZipRef = useRef<boolean>(false);
+  isPackingZipRef.current = isPackingZip;
+  const headFollowRef = useRef<boolean>(headFollow);
+  headFollowRef.current = headFollow;
+  const headFollowBeforeAutoRef = useRef<boolean | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const recordingTrackEndedHandlerRef = useRef<(() => void) | null>(null);
+  const segmentRecorderRef = useRef<TabSegmentRecorder | null>(null);
+  const recordingPrepTimerRef = useRef<number | null>(null);
+  const recordingModeRef = useRef<'single' | 'batch'>('single');
+  const recordingQueueRef = useRef<
+    Array<{ preset: ExperimentVideoPreset; brand: PlatformBrand }>
+  >([]);
+  const activeRecordingItemRef = useRef<{
+    preset: ExperimentVideoPreset;
+    brand: PlatformBrand;
+  } | null>(null);
+  const batchRecordedFilesRef = useRef<
+    Array<{
+      filename: string;
+      blob: Blob;
+      preset: ExperimentVideoPreset;
+      brand: PlatformBrand;
+    }>
+  >([]);
+  const finishAutoDemoSegmentRef = useRef<() => void>(() => {});
   const launchTimerRef = useRef<number | null>(null);
   const closeHomeTimerRef = useRef<number | null>(null);
   const closeWindowTimerRef = useRef<number | null>(null);
@@ -135,20 +189,128 @@ function SpatialAppShell() {
     }
   }, []);
 
+  const clearRecordingPrepTimer = useCallback(() => {
+    if (recordingPrepTimerRef.current !== null) {
+      window.clearTimeout(recordingPrepTimerRef.current);
+      recordingPrepTimerRef.current = null;
+    }
+  }, []);
+
+  const releaseRecordingStream = useCallback(() => {
+    const stream = recordingStreamRef.current;
+    recordingStreamRef.current = null;
+    if (stream && recordingTrackEndedHandlerRef.current) {
+      const videoTrack = stream.getVideoTracks()[0];
+      videoTrack?.removeEventListener('ended', recordingTrackEndedHandlerRef.current);
+    }
+    recordingTrackEndedHandlerRef.current = null;
+    stopCaptureStream(stream);
+  }, []);
+
   const stopAutoDemo = useCallback(() => {
     clearAutoDemoTimers();
     setIsWaitingAutoDemoScene(false);
     setIsAutoDemoRunning(false);
     setAutoDemoStartMs(null);
     setAutoDemoProgressSec(0);
+    if (headFollowBeforeAutoRef.current !== null) {
+      setHeadFollow(headFollowBeforeAutoRef.current);
+      headFollowBeforeAutoRef.current = null;
+    }
   }, [clearAutoDemoTimers]);
+
+  const exportBatchZip = useCallback(
+    async (
+      recordedFiles: ReadonlyArray<{
+        filename: string;
+        blob: Blob;
+        preset: ExperimentVideoPreset;
+        brand: PlatformBrand;
+      }>
+    ) => {
+      if (recordedFiles.length === 0) return;
+      isPackingZipRef.current = true;
+      setIsPackingZip(true);
+      setPackingZipCount(recordedFiles.length);
+      try {
+        const now = new Date();
+        const manifestItems: BatchRecordedManifestItem[] = recordedFiles.map((item) => ({
+          filename: item.filename,
+          videoId: item.preset.id,
+          brand: item.brand,
+          shortLabel: item.preset.shortLabel,
+          code: item.preset.code,
+          summary: item.preset.summary,
+          sizeBytes: item.blob.size,
+        }));
+        const manifestText = buildBatchManifestText(
+          manifestItems,
+          Math.round(AUTO_DEMO_DURATION_MS / 1000),
+          now
+        );
+        const zipEntries: ZipInputEntry[] = [
+          { name: '00_视频清单.txt', data: manifestText, modifiedAt: now },
+          ...recordedFiles.map((item) => ({
+            name: item.filename,
+            data: item.blob,
+            modifiedAt: now,
+          })),
+        ];
+        const zipBlob = await createZipBlob(zipEntries);
+        const zipFilename = formatBatchZipFilename(
+          recordedFiles.length,
+          EXPERIMENT_VIDEO_PRESETS.length,
+          now
+        );
+        triggerBlobDownload(zipBlob, zipFilename);
+      } catch (err) {
+        console.error('[autoRecorder] 打包 ZIP 失败:', err);
+        window.alert('打包实验视频压缩包失败，请重试。');
+      } finally {
+        isPackingZipRef.current = false;
+        setIsPackingZip(false);
+        setPackingZipCount(0);
+      }
+    },
+    []
+  );
+
+  const stopAutoRecording = useCallback(
+    (abortActiveSegment = true) => {
+      clearRecordingPrepTimer();
+      const shouldExportPartial =
+        abortActiveSegment &&
+        recordingModeRef.current === 'batch' &&
+        batchRecordedFilesRef.current.length > 0;
+      const partialFiles = shouldExportPartial ? [...batchRecordedFilesRef.current] : [];
+      batchRecordedFilesRef.current = [];
+      recordingQueueRef.current = [];
+      activeRecordingItemRef.current = null;
+      if (abortActiveSegment) {
+        segmentRecorderRef.current?.abort();
+      }
+      segmentRecorderRef.current = null;
+      isAutoRecordingRef.current = false;
+      setIsAutoRecording(false);
+      releaseRecordingStream();
+      stopAutoDemo();
+      if (partialFiles.length > 0) {
+        void exportBatchZip(partialFiles);
+      }
+    },
+    [clearRecordingPrepTimer, exportBatchZip, releaseRecordingStream, stopAutoDemo]
+  );
 
   useEffect(() => {
     return () => {
       clearLaunchTimer();
       clearAutoDemoTimers();
+      clearRecordingPrepTimer();
+      segmentRecorderRef.current?.abort();
+      segmentRecorderRef.current = null;
+      releaseRecordingStream();
     };
-  }, [clearLaunchTimer, clearAutoDemoTimers]);
+  }, [clearLaunchTimer, clearAutoDemoTimers, clearRecordingPrepTimer, releaseRecordingStream]);
 
   const handleLaunchShoppingApp = useCallback(
     (withIconGrid = true) => {
@@ -219,6 +381,8 @@ function SpatialAppShell() {
   const [modelResetSignal, setModelResetSignal] = useState(0);
   const spatialUiRefs = useRef<SpatialUiDomRefs>({
     objectEl: null,
+    foregroundEl: null,
+    demoCursorNorm: { x: 0, y: 0 },
   });
   const stageModeRef = useRef<StageMode>(stageMode);
   const isProduct3dActiveRef = useRef<boolean>(isProduct3dActive);
@@ -368,6 +532,32 @@ function SpatialAppShell() {
     [stopAutoDemo]
   );
 
+  const handleChangeUiModule = useCallback(
+    (nextModule: UiModuleMode) => {
+      if (nextModule === uiModule) return;
+      stopAutoDemo();
+      clearLaunchTimer();
+      isProduct3dActiveRef.current = false;
+      setIsProduct3dActive(false);
+      setLampPlacement('center');
+      setCameraView('overview');
+      setIsLampOn(false);
+      setIsModelOneToOne(false);
+      setIsModelBoundsActive(false);
+      setShowModelDimensions(false);
+      setLampColorVariant('black-white');
+      setModelResetSignal((n) => n + 1);
+      setUiModule(nextModule);
+      if (nextModule === 'redesign') {
+        setNegativeDimensions({ vd: false, io: false, di: false });
+        setIsClosingWindow(false);
+        setLaunchPhase('idle');
+        setIsAppOpen(true);
+      }
+    },
+    [clearLaunchTimer, stopAutoDemo, uiModule]
+  );
+
   const handleReplaySplashAd = useCallback(() => {
     stopAutoDemo();
     setNegativeDimensions((prev) => (prev.io ? prev : { ...prev, io: true }));
@@ -416,7 +606,7 @@ function SpatialAppShell() {
       autoDemoTimersRef.current.push(id);
     };
 
-    // Phase 1: 桌面启动 -> 开屏（及 IO 会场或首页挑选） -> 打开统一商品「音律氛围台灯」
+    // Phase 1: 自然环顾客厅 -> 桌面启动 -> 首页多屏向下翻阅逛商品（或 IO 误触会场返回后再翻阅） -> 选中墨黑台灯
     scheduleStep(AUTO_DEMO_TIMELINE.LAUNCH_APP_MS, () => {
       handleLaunchShoppingApp(true);
     });
@@ -427,16 +617,31 @@ function SpatialAppShell() {
       scheduleStep(AUTO_DEMO_TIMELINE.IO_RETURN_SHELF_MS, () => {
         shopDemoRef.current?.returnToShelf();
       });
-      scheduleStep(AUTO_DEMO_TIMELINE.IO_RETURN_SHELF_MS + 600, () => {
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_SHELF_SCROLL_1_MS, () => {
+        shopDemoRef.current?.scrollShelf(1560, 1150);
+      });
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_SHELF_SCROLL_2_MS, () => {
+        shopDemoRef.current?.scrollShelf(3120, 1150);
+      });
+      scheduleStep(AUTO_DEMO_TIMELINE.IO_HIGHLIGHT_MS, () => {
         shopDemoRef.current?.highlightProduct(AUTO_DEMO_PRODUCT_ID);
       });
     } else {
+      scheduleStep(AUTO_DEMO_TIMELINE.NON_IO_SHELF_SCROLL_1_MS, () => {
+        shopDemoRef.current?.scrollShelf(1180, 1200);
+      });
+      scheduleStep(AUTO_DEMO_TIMELINE.NON_IO_SHELF_SCROLL_2_MS, () => {
+        shopDemoRef.current?.scrollShelf(2480, 1300);
+      });
+      scheduleStep(AUTO_DEMO_TIMELINE.NON_IO_SHELF_SCROLL_3_MS, () => {
+        shopDemoRef.current?.scrollShelf(3800, 1250);
+      });
       scheduleStep(AUTO_DEMO_TIMELINE.NON_IO_HIGHLIGHT_MS, () => {
         shopDemoRef.current?.highlightProduct(AUTO_DEMO_PRODUCT_ID);
       });
     }
 
-    // Phase 2: 进入详情主屏 -> IO 弹窗关闭 -> 顺滑滚动阅读参数与评价
+    // Phase 2: 进入详情主屏（默认墨黑） -> IO 弹窗关闭 -> 翻看多张场景/细节图 -> 分段滚动阅读规格、评价与售后条款
     scheduleStep(AUTO_DEMO_TIMELINE.OPEN_DETAIL_MS, () => {
       shopDemoRef.current?.openProductDetail(AUTO_DEMO_PRODUCT_ID);
     });
@@ -445,14 +650,23 @@ function SpatialAppShell() {
         shopDemoRef.current?.dismissCouponModal();
       });
     }
-    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SCROLL_DOWN_MS, () => {
-      shopDemoRef.current?.scrollDetailAside(420, 720);
+    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SLIDE_1_MS, () => {
+      shopDemoRef.current?.selectDetailSlide(1);
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SLIDE_2_MS, () => {
+      shopDemoRef.current?.selectDetailSlide(2);
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SCROLL_MID_MS, () => {
+      shopDemoRef.current?.scrollDetailAside(260, 820);
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SCROLL_BOTTOM_MS, () => {
+      shopDemoRef.current?.scrollDetailAside(560, 880);
     });
     scheduleStep(AUTO_DEMO_TIMELINE.DETAIL_SCROLL_UP_MS, () => {
-      shopDemoRef.current?.scrollDetailAside(0, 680);
+      shopDemoRef.current?.scrollDetailAside(0, 760);
     });
 
-    // Phase 3: 进入 3D 观察态 -> IO 弹窗关闭 -> 居中旋转 -> 桌面试摆 -> 开灯漫射对比
+    // Phase 3: 进入 3D 观察墨黑台灯 -> IO 弹窗关闭 -> 分步把玩 -> 对比陶土粉 -> 切回墨黑 -> 桌面试摆绕看 -> 开灯 -> 退出 3D 返回详情页
     scheduleStep(AUTO_DEMO_TIMELINE.ENTER_3D_MS, () => {
       shopDemoRef.current?.enter3dMode();
     });
@@ -461,6 +675,12 @@ function SpatialAppShell() {
         shopDemoRef.current?.dismissCouponModal();
       });
     }
+    scheduleStep(AUTO_DEMO_TIMELINE.SWITCH_COLOR_ALT_MS, () => {
+      shopDemoRef.current?.selectDetailColor(1);
+    });
+    scheduleStep(AUTO_DEMO_TIMELINE.SWITCH_COLOR_RESET_MS, () => {
+      shopDemoRef.current?.selectDetailColor(0);
+    });
     scheduleStep(AUTO_DEMO_TIMELINE.PLACE_ON_TABLE_MS, () => {
       setLampPlacement('tabletop');
       setCameraView('tabletop');
@@ -472,8 +692,11 @@ function SpatialAppShell() {
     scheduleStep(AUTO_DEMO_TIMELINE.TURN_LAMP_ON_MS, () => {
       setIsLampOn(true);
     });
+    scheduleStep(AUTO_DEMO_TIMELINE.EXIT_3D_TO_DETAIL_MS, () => {
+      shopDemoRef.current?.exit3dMode();
+    });
 
-    // Phase 4: 下单核对 -> IO 弹窗关闭 -> 拉起 Optic ID -> 确认下单完成（总长 46.0s）
+    // Phase 4: 回到全宽商品详情页点击购买 -> 下单核对 -> IO 弹窗关闭 -> 拉起 Optic ID -> 确认下单 -> 关闭窗口回到客厅收尾（总长 70.0s）
     scheduleStep(AUTO_DEMO_TIMELINE.ENTER_CHECKOUT_MS, () => {
       shopDemoRef.current?.enterCheckout();
     });
@@ -488,8 +711,11 @@ function SpatialAppShell() {
     scheduleStep(AUTO_DEMO_TIMELINE.CONFIRM_APPLE_PAY_MS, () => {
       shopDemoRef.current?.confirmApplePay();
     });
+    scheduleStep(AUTO_DEMO_TIMELINE.CLOSE_ORDER_COMPLETE_MS, () => {
+      shopDemoRef.current?.closeOrderComplete();
+    });
     scheduleStep(AUTO_DEMO_TIMELINE.TOTAL_MS, () => {
-      stopAutoDemo();
+      finishAutoDemoSegmentRef.current();
     });
 
     autoDemoTickerRef.current = window.setInterval(() => {
@@ -500,11 +726,210 @@ function SpatialAppShell() {
     clearLaunchTimer,
     handleLaunchShoppingApp,
     resetToHomeForAutoDemo,
-    stopAutoDemo,
   ]);
+
+  const startRecordedSegmentNow = useCallback(() => {
+    const stream = recordingStreamRef.current;
+    if (!isAutoRecordingRef.current || !stream) {
+      stopAutoRecording(true);
+      return;
+    }
+    const recorder = new TabSegmentRecorder();
+    segmentRecorderRef.current = recorder;
+    try {
+      recorder.start(stream);
+    } catch (err) {
+      console.error('[autoRecorder] 启动分段录制失败:', err);
+      stopAutoRecording(true);
+      window.alert('启动标签页录制失败，请确认使用桌面版 Chrome 或 Edge 后重试。');
+      return;
+    }
+    beginAutoDemoTimeline();
+  }, [beginAutoDemoTimeline, stopAutoRecording]);
+
+  finishAutoDemoSegmentRef.current = () => {
+    if (!isAutoRecordingRef.current) {
+      stopAutoDemo();
+      return;
+    }
+
+    clearAutoDemoTimers();
+    const finishedItem = activeRecordingItemRef.current;
+    const recorder = segmentRecorderRef.current;
+    segmentRecorderRef.current = null;
+
+    // 末尾留 180ms 尾帧缓冲，确保下单完成页稳定落盘
+    clearRecordingPrepTimer();
+    recordingPrepTimerRef.current = window.setTimeout(() => {
+      recordingPrepTimerRef.current = null;
+      void (async () => {
+        const result = recorder ? await recorder.stopAndGetBlob() : null;
+        if (result && finishedItem) {
+          const filename = formatRecordingFilename(
+            finishedItem.preset.id,
+            finishedItem.brand,
+            finishedItem.preset.shortLabel,
+            result.extension,
+            finishedItem.preset.code
+          );
+          if (recordingModeRef.current === 'batch') {
+            batchRecordedFilesRef.current.push({
+              filename,
+              blob: result.blob,
+              preset: finishedItem.preset,
+              brand: finishedItem.brand,
+            });
+          } else {
+            triggerBlobDownload(result.blob, filename);
+          }
+        }
+
+        if (!isAutoRecordingRef.current) return;
+
+        const nextItem = recordingQueueRef.current.shift();
+        if (!nextItem) {
+          const completedBatchFiles =
+            recordingModeRef.current === 'batch' ? [...batchRecordedFilesRef.current] : [];
+          batchRecordedFilesRef.current = [];
+          stopAutoRecording(false);
+          if (completedBatchFiles.length > 0) {
+            void exportBatchZip(completedBatchFiles);
+          }
+          return;
+        }
+
+        activeRecordingItemRef.current = nextItem;
+        negativeIoRef.current = nextItem.preset.dimensions.io;
+        setNegativeDimensions({ ...nextItem.preset.dimensions });
+        setPlatformBrand(nextItem.brand);
+        resetToHomeForAutoDemo();
+        setIsAutoDemoRunning(true);
+        setIsWaitingAutoDemoScene(false);
+
+        // 等待新预设状态提交并复位场景，再开启下一段 64s 录制
+        recordingPrepTimerRef.current = window.setTimeout(() => {
+          recordingPrepTimerRef.current = null;
+          startRecordedSegmentNow();
+        }, 700);
+      })();
+    }, 180);
+  };
+
+  const startAutoRecord = useCallback(
+    async (recordMode: 'single' | 'batch') => {
+      if (isAutoRecordingRef.current || isPackingZipRef.current) return;
+
+      let stream: MediaStream;
+      try {
+        stream = await requestTabCaptureStream();
+      } catch (err) {
+        if (
+          err instanceof DOMException &&
+          (err.name === 'NotAllowedError' || err.name === 'AbortError')
+        ) {
+          return;
+        }
+        window.alert(err instanceof Error ? err.message : '无法开启自动录制，请检查浏览器权限。');
+        return;
+      }
+
+      const items: Array<{ preset: ExperimentVideoPreset; brand: PlatformBrand }> =
+        recordMode === 'batch'
+          ? EXPERIMENT_VIDEO_PRESETS.map((preset) => ({
+              preset,
+              brand: VIDEO_DEFAULT_BRAND[preset.id],
+            }))
+          : [
+              {
+                preset: resolveExperimentVideoPreset(negativeDimensions),
+                brand: platformBrand,
+              },
+            ];
+
+      const [firstItem, ...restItems] = items;
+      if (!firstItem) {
+        stopCaptureStream(stream);
+        return;
+      }
+
+      recordingStreamRef.current = stream;
+      const videoTrack = stream.getVideoTracks()[0];
+      if (videoTrack) {
+        const handleTrackEnded = () => {
+          stopAutoRecording(true);
+        };
+        recordingTrackEndedHandlerRef.current = handleTrackEnded;
+        videoTrack.addEventListener('ended', handleTrackEnded, { once: true });
+      }
+
+      recordingModeRef.current = recordMode;
+      batchRecordedFilesRef.current = [];
+      recordingQueueRef.current = restItems;
+      activeRecordingItemRef.current = firstItem;
+      if (headFollowBeforeAutoRef.current === null) {
+        headFollowBeforeAutoRef.current = headFollowRef.current;
+      }
+      setHeadFollow(true);
+      isAutoRecordingRef.current = true;
+      setIsAutoRecording(true);
+
+      if (recordMode === 'batch') {
+        negativeIoRef.current = firstItem.preset.dimensions.io;
+        setNegativeDimensions({ ...firstItem.preset.dimensions });
+        setPlatformBrand(firstItem.brand);
+      }
+
+      resetToHomeForAutoDemo();
+
+      if (stageModeRef.current === 'image') {
+        autoSwitchedFromImageRef.current = false;
+        isStageSceneReadyRef.current = false;
+        setIsStageSceneReady(false);
+        setStageMode('high');
+        setIsAutoDemoRunning(true);
+        setIsWaitingAutoDemoScene(true);
+        return;
+      }
+
+      if (!isStageSceneReadyRef.current) {
+        setIsAutoDemoRunning(true);
+        setIsWaitingAutoDemoScene(true);
+        return;
+      }
+
+      setIsAutoDemoRunning(true);
+      setIsWaitingAutoDemoScene(false);
+      // 留 450ms 让浏览器共享弹窗关闭且底部调试条卸载后再落第一帧
+      clearRecordingPrepTimer();
+      recordingPrepTimerRef.current = window.setTimeout(() => {
+        recordingPrepTimerRef.current = null;
+        startRecordedSegmentNow();
+      }, 450);
+    },
+    [
+      clearRecordingPrepTimer,
+      negativeDimensions,
+      platformBrand,
+      resetToHomeForAutoDemo,
+      startRecordedSegmentNow,
+      stopAutoRecording,
+    ]
+  );
+
+  const handleStartAutoRecordSingle = useCallback(() => {
+    void startAutoRecord('single');
+  }, [startAutoRecord]);
+
+  const handleStartAutoRecordBatch = useCallback(() => {
+    void startAutoRecord('batch');
+  }, [startAutoRecord]);
 
   const startAutoDemo = useCallback(() => {
     resetToHomeForAutoDemo();
+    if (headFollowBeforeAutoRef.current === null) {
+      headFollowBeforeAutoRef.current = headFollowRef.current;
+    }
+    setHeadFollow(true);
     if (stageModeRef.current === 'image') {
       autoSwitchedFromImageRef.current = false;
       isStageSceneReadyRef.current = false;
@@ -524,27 +949,50 @@ function SpatialAppShell() {
 
   useEffect(() => {
     if (!isWaitingAutoDemoScene || !isStageSceneReady) return;
+    if (isAutoRecordingRef.current) {
+      setIsWaitingAutoDemoScene(false);
+      clearRecordingPrepTimer();
+      recordingPrepTimerRef.current = window.setTimeout(() => {
+        recordingPrepTimerRef.current = null;
+        startRecordedSegmentNow();
+      }, 450);
+      return;
+    }
     beginAutoDemoTimeline();
-  }, [beginAutoDemoTimeline, isStageSceneReady, isWaitingAutoDemoScene]);
+  }, [
+    beginAutoDemoTimeline,
+    clearRecordingPrepTimer,
+    isStageSceneReady,
+    isWaitingAutoDemoScene,
+    startRecordedSegmentNow,
+  ]);
 
   const handleToggleAutoDemo = useCallback(() => {
+    if (isAutoRecordingRef.current) {
+      stopAutoRecording(true);
+      return;
+    }
     if (isAutoDemoRunning) {
       stopAutoDemo();
     } else {
       startAutoDemo();
     }
-  }, [isAutoDemoRunning, startAutoDemo, stopAutoDemo]);
+  }, [isAutoDemoRunning, startAutoDemo, stopAutoDemo, stopAutoRecording]);
 
   useEffect(() => {
-    if (!isAutoDemoRunning) return;
+    if (!isAutoDemoRunning && !isAutoRecording) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        stopAutoDemo();
+        if (isAutoRecordingRef.current) {
+          stopAutoRecording(true);
+        } else {
+          stopAutoDemo();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAutoDemoRunning, stopAutoDemo]);
+  }, [isAutoDemoRunning, isAutoRecording, stopAutoDemo, stopAutoRecording]);
 
   useEffect(() => {
     if (!initialParams.autoDemo) return;
@@ -626,7 +1074,34 @@ function SpatialAppShell() {
             />
           )}
 
-          {(isAppOpen || isClosingWindow) && (
+          {(isAppOpen || isClosingWindow) && uiModule === 'redesign' && (
+            <RedesignShopWindow
+              brand={platformBrand}
+              lampPlacement={lampPlacement}
+              onToggleLampPlacement={handleToggleLampPlacement}
+              isOneToOne={isModelOneToOne}
+              onToggleOneToOne={handleToggleOneToOne}
+              isBoundsActive={isModelBoundsActive}
+              onToggleBounds={handleToggleBounds}
+              showDimensions={showModelDimensions}
+              onToggleDimensions={handleToggleDimensions}
+              isLampOn={isLampOn}
+              onToggleLamp={handleToggleLamp}
+              onLampColorChange={setLampColorVariant}
+              onReset3dModel={handleReset3dModel}
+              onProduct3dActiveChange={handleProduct3dActiveChange}
+              onExitToHome={handleExitToHome}
+              windowLaunchPhase={
+                launchPhase === 'opening'
+                  ? 'opening'
+                  : isClosingWindow
+                    ? 'closing'
+                    : 'idle'
+              }
+            />
+          )}
+
+          {(isAppOpen || isClosingWindow) && uiModule === 'classic' && (
             <SpatialShopWindow
               ref={shopDemoRef}
               experimentGroup={initialParams.experimentGroup}
@@ -669,6 +1144,7 @@ function SpatialAppShell() {
         polarity={experimentPolarity}
         negativeDimensions={negativeDimensions}
         brand={platformBrand}
+        uiModule={uiModule}
         onChangeMode={handleChangeStageMode}
         onChangeCameraView={handleChangeCameraView}
         onToggleHeadFollow={handleToggleHeadFollow}
@@ -676,12 +1152,24 @@ function SpatialAppShell() {
         onToggleNegativeDimension={handleToggleNegativeDimension}
         onApplyNegativeDimensions={handleApplyNegativeDimensions}
         onChangeBrand={setPlatformBrand}
+        onChangeUiModule={handleChangeUiModule}
         onReplaySplashAd={handleReplaySplashAd}
         isAutoDemoRunning={isAutoDemoRunning}
         isWaitingAutoDemoScene={isWaitingAutoDemoScene}
         autoDemoProgressSec={autoDemoProgressSec}
         onToggleAutoDemo={handleToggleAutoDemo}
+        isAutoRecording={isAutoRecording}
+        isPackingZip={isPackingZip}
+        onStartAutoRecordSingle={handleStartAutoRecordSingle}
+        onStartAutoRecordBatch={handleStartAutoRecordBatch}
       />
+
+      {/* 批量录制结束后打包 ZIP 时的轻提示（仅在录制结束后出现，绝不入镜） */}
+      {isPackingZip && (
+        <div className="pointer-events-none fixed bottom-3 right-3 z-40 rounded-full border border-white/25 bg-black/75 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+          正在打包 {packingZipCount} 个实验视频为 ZIP…
+        </div>
+      )}
 
       {/* 全局圆点空间光标（自动演示时自动切换为脚本模拟光标并屏蔽真实鼠标输入） */}
       <SpatialCursor
@@ -689,6 +1177,7 @@ function SpatialAppShell() {
         autoDemoPlaying={isAutoDemoRunning && !isWaitingAutoDemoScene}
         autoDemoStartMs={autoDemoStartMs}
         autoDemoIoEnabled={negativeDimensions.io}
+        spatialUiRefs={spatialUiRefs}
       />
     </main>
   );

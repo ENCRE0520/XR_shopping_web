@@ -361,7 +361,7 @@ function ThreeDPreviewBody() {
         {/* 底部助力说明横条 */}
         <div
           data-node-id="507:867"
-          className="corner-superellipse relative h-[34px] w-[432px] shrink-0 overflow-hidden rounded-[21px] bg-white shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
+          className="relative h-[34px] w-[432px] shrink-0 overflow-hidden rounded-[21px] bg-white shadow-[0_6px_16px_0_rgba(0,0,0,0.14)]"
         >
           <div
             data-node-id="507:868"

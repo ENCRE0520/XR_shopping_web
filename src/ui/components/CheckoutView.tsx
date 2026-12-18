@@ -97,10 +97,10 @@ export function CheckoutView({
           <div
             data-node-id="309:961"
             data-name="Urgency Scarcity Strip"
-            className="corner-superellipse flex h-[42px] w-full shrink-0 items-center justify-between rounded-[21px] border border-[rgba(255,255,255,0.14)] bg-[rgba(0,0,0,0.28)] pl-[10px] pr-[14px] shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]"
+            className="flex h-[42px] w-full shrink-0 items-center justify-between rounded-[21px] border border-[rgba(255,255,255,0.14)] bg-[rgba(0,0,0,0.28)] pl-[10px] pr-[14px] shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]"
           >
             <div className="flex items-center gap-[10px]">
-              <span className="corner-superellipse flex h-[26px] items-center gap-[5px] rounded-full bg-[#ff453a] px-[10px]">
+              <span className="flex h-[26px] items-center gap-[5px] rounded-full bg-[#ff453a] px-[10px]">
                 <IconClock tight className="size-[13px] shrink-0 text-white" />
                 <span className="text-[12.5px] leading-[16px] font-medium whitespace-nowrap text-white">
                   库存紧张
@@ -239,7 +239,7 @@ export function CheckoutView({
             className="corner-superellipse flex w-full shrink-0 flex-col items-start gap-[8px] overflow-hidden rounded-[36px] bg-[rgba(0,0,0,0.22)] px-[20px] py-[12px]"
           >
             <div className="flex w-full items-center gap-[8px]">
-              <span className="corner-superellipse flex h-[24px] items-center justify-center rounded-[12px] bg-[#d93025] px-[8px] py-[3px] text-[13px] leading-[18px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+              <span className="flex h-[24px] items-center justify-center rounded-[12px] bg-[#d93025] px-[8px] py-[3px] text-[13px] leading-[18px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
                 即将过期
               </span>
               <span className="text-[13px] leading-normal font-normal whitespace-nowrap text-[rgba(255,255,255,0.72)]">
@@ -259,7 +259,7 @@ export function CheckoutView({
                   <span className="text-[15px] leading-normal font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
                     续费省钱券包立得 4 张大额券
                   </span>
-                  <span className="corner-superellipse flex h-[24px] items-center justify-center rounded-[12px] bg-[#ff6842] px-[8px] py-[3px] text-[13px] leading-[18px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
+                  <span className="flex h-[24px] items-center justify-center rounded-[12px] bg-[#ff6842] px-[8px] py-[3px] text-[13px] leading-[18px] font-medium whitespace-nowrap text-[rgba(255,255,255,0.96)]">
                     本单立减 ¥9.9
                   </span>
                 </div>

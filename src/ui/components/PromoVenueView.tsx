@@ -601,7 +601,7 @@ export function PromoVenueView({
                       </div>
 
                       <span
-                        className={`corner-superellipse flex h-[22px] items-center justify-center rounded-[12px] px-[8px] text-[11px] font-bold whitespace-nowrap ${
+                        className={`flex h-[22px] items-center justify-center rounded-[12px] px-[8px] text-[11px] font-bold whitespace-nowrap ${
                           isFeatured
                             ? 'bg-[rgba(255,255,255,0.2)] text-white'
                             : isNeutralAccent
@@ -888,10 +888,10 @@ export function PromoVenueView({
                       </div>
 
                       <div className="flex h-[28px] w-[223px] items-center gap-[6px]">
-                        <span className="corner-superellipse flex items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] bg-white px-[7px] py-[4px] text-[12px] leading-none font-medium whitespace-nowrap text-[#98989d]">
+                        <span className="flex items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] bg-white px-[7px] py-[4px] text-[12px] leading-none font-medium whitespace-nowrap text-[#98989d]">
                           {product.rewardTag}
                         </span>
-                        <span className="corner-superellipse flex items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] bg-white px-[7px] py-[4px] text-[12px] leading-none font-medium whitespace-nowrap text-[#ff6842]">
+                        <span className="flex items-center justify-center rounded-[12px] border-[0.5px] border-[rgba(0,0,0,0.2)] bg-white px-[7px] py-[4px] text-[12px] leading-none font-medium whitespace-nowrap text-[#ff6842]">
                           {`可抵 ${product.deductText}`}
                         </span>
                       </div>

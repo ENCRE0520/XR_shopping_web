@@ -1,14 +1,15 @@
 import { SpatialPillLayers, usePillSpotlight } from './GazeHoverSpotlight';
 import { GlassSpecularBorder } from './GlassSpecularBorder';
 import { type GlassLaunchControl, resolveGlassLaunchShell } from './glassLaunchStyle';
-import { IconCartSemibold, IconStar } from './SfIcons';
+import { IconCartSemibold, IconFlameFill, IconStar } from './SfIcons';
 
 export type DetailBarMode = 'overview' | 'specs' | '3d';
-type DetailPillId = 'detail' | '3d' | 'favorite' | 'cart';
+type DetailPillId = 'promo' | 'compare' | 'service' | '3d' | 'favorite' | 'cart';
 
 interface DetailToolbarProps {
   variant?: 'detail' | '3d-panel';
   detailMode: DetailBarMode;
+  negativeDI?: boolean;
   onSelectMode: (mode: DetailBarMode) => void;
   isFavorited: boolean;
   onToggleFavorite: () => void;
@@ -26,6 +27,7 @@ interface DetailToolbarProps {
 export function DetailToolbar({
   variant = 'detail',
   detailMode,
+  negativeDI = false,
   onSelectMode,
   isFavorited,
   onToggleFavorite,
@@ -37,13 +39,14 @@ export function DetailToolbar({
 }: DetailToolbarProps) {
   const { updatePointer, clearHover, getProps } = usePillSpotlight<DetailPillId>();
 
-  const detailSpot = getProps('detail');
+  const promoSpot = getProps('promo');
+  const compareSpot = getProps('compare');
+  const serviceSpot = getProps('service');
   const mode3dSpot = getProps('3d');
   const favSpot = getProps('favorite');
   const cartSpot = getProps('cart');
 
   const isFloating3dPanel = variant === '3d-panel';
-  const isSpecsActive = !isFloating3dPanel && detailMode === 'specs';
   const baseTransform = isFloating3dPanel
     ? 'translate3d(619px, -50px, 0) perspective(1200px) rotateY(-15deg) translateX(-50%)'
     : 'translate3d(0px, 0px, 0) perspective(1200px) rotateY(0deg) translateX(-50%)';
@@ -59,12 +62,13 @@ export function DetailToolbar({
     <div
       role="toolbar"
       aria-label="商品详情操作栏"
-      data-node-id={isFloating3dPanel ? '190:1631' : isSpecsActive ? '188:670' : '177:2433'}
+      data-node-id={isFloating3dPanel ? '190:1631' : detailMode === 'specs' ? '188:670' : '177:2433'}
       className="pointer-events-auto absolute z-30 flex items-center overflow-hidden rounded-[100px] p-[12px]"
       style={{
         left: '640px',
         top: '686px',
         transformOrigin: '0% -276px',
+        willChange: 'transform',
         // 全程由纯 GPU transform 驱动位移与 15° 共面倾斜，避免 left/top 布局重排与模糊半径变化重绘
         ...glassShell.style,
         transition:
@@ -90,72 +94,99 @@ export function DetailToolbar({
         style={{ opacity: glassShell.isCollapsed ? 0 : 1 }}
       >
 
-      {/* 1. 商品详情（A-03 激活态为实心白底黑字；在 3D 模式点击可返回全宽详情页） */}
-      <button
-        type="button"
-        aria-pressed={isSpecsActive}
-        onPointerEnter={(e) => updatePointer('detail', e)}
-        onPointerMove={(e) => updatePointer('detail', e)}
-        onPointerLeave={() => clearHover('detail')}
-        onClick={() =>
-          onSelectMode(
-            isFloating3dPanel ? 'overview' : isSpecsActive ? 'overview' : 'specs'
-          )
-        }
-        className={`relative z-10 flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[100px] px-[20px] text-[17px] leading-[22px] font-semibold whitespace-nowrap transition-all duration-200 active:opacity-85 ${
-          isSpecsActive ? 'bg-[rgba(255,255,255,0.96)] shadow-xs' : ''
-        }`}
-      >
-        {!isSpecsActive && (
-          <SpatialPillLayers
-            hasIdlePlatter
-            isActive={false}
-            isHovered={detailSpot.isHovered}
-            x={detailSpot.x}
-            y={detailSpot.y}
-            hasCoords={detailSpot.hasCoords}
-            spotlightSize={72}
-          />
-        )}
-        <span
-          className={`relative z-10 transition-colors duration-200 ${
-            isSpecsActive ? 'text-black' : 'text-[rgba(255,255,255,0.96)]'
-          }`}
-        >
-          商品详情
-        </span>
-      </button>
+      {/* 1. 左侧辅助与视图按钮组（进入 3D 模式时直接卸载，避免在 50px 毛玻璃胶囊平移动画期间逐帧触发重排；所有按钮均不使用 superellipse） */}
+      {!isFloating3dPanel && (
+        <div className="relative z-10 flex shrink-0 items-center gap-[8px]">
+          {negativeDI && (
+            <button
+              type="button"
+              aria-label="大促活动"
+              onPointerEnter={(e) => updatePointer('promo', e)}
+              onPointerMove={(e) => updatePointer('promo', e)}
+              onPointerLeave={() => clearHover('promo')}
+              className="relative z-10 flex h-[44px] shrink-0 cursor-pointer items-center justify-center gap-[5px] overflow-hidden rounded-[100px] border border-[rgba(255,104,66,0.48)] bg-[rgba(255,104,66,0.24)] px-[18px] text-[16px] leading-[22px] font-semibold whitespace-nowrap active:opacity-85"
+            >
+              <SpatialPillLayers
+                isActive={false}
+                isHovered={promoSpot.isHovered}
+                x={promoSpot.x}
+                y={promoSpot.y}
+                hasCoords={promoSpot.hasCoords}
+                spotlightSize={68}
+              />
+              <IconFlameFill className="relative z-10 size-[16px] shrink-0 text-[#ff8a65]" />
+              <span className="relative z-10 text-[rgba(255,255,255,0.96)]">大促</span>
+            </button>
+          )}
 
-      {/* 2. 3D 视图（进入 3D 模式时向右收起折叠） */}
-      <button
-        type="button"
-        aria-pressed={detailMode === '3d'}
-        aria-hidden={isFloating3dPanel}
-        tabIndex={isFloating3dPanel ? -1 : 0}
-        onPointerEnter={(e) => updatePointer('3d', e)}
-        onPointerMove={(e) => updatePointer('3d', e)}
-        onPointerLeave={() => clearHover('3d')}
-        onClick={() => onSelectMode('3d')}
-        className={`relative z-10 flex h-[44px] shrink-0 items-center justify-center overflow-hidden rounded-[100px] text-[17px] leading-[22px] font-semibold whitespace-nowrap transition-[max-width,opacity,padding,margin] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:opacity-85 ${
-          isFloating3dPanel
-            ? 'pointer-events-none ml-0 max-w-0 px-0 opacity-0'
-            : 'ml-[16px] max-w-[80px] cursor-pointer px-[20px] opacity-100'
-        }`}
-      >
-        <SpatialPillLayers
-          hasIdlePlatter
-          isActive={detailMode === '3d'}
-          isHovered={mode3dSpot.isHovered}
-          x={mode3dSpot.x}
-          y={mode3dSpot.y}
-          hasCoords={mode3dSpot.hasCoords}
-          spotlightSize={64}
-        />
-        <span className="relative z-10 text-[rgba(255,255,255,0.96)]">3D</span>
-      </button>
+          <button
+            type="button"
+            aria-label="对比商品"
+            onPointerEnter={(e) => updatePointer('compare', e)}
+            onPointerMove={(e) => updatePointer('compare', e)}
+            onPointerLeave={() => clearHover('compare')}
+            className="relative z-10 flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[100px] px-[18px] text-[16px] leading-[22px] font-semibold whitespace-nowrap active:opacity-85"
+          >
+            <SpatialPillLayers
+              hasIdlePlatter
+              isActive={false}
+              isHovered={compareSpot.isHovered}
+              x={compareSpot.x}
+              y={compareSpot.y}
+              hasCoords={compareSpot.hasCoords}
+              spotlightSize={68}
+            />
+            <span className="relative z-10 text-[rgba(255,255,255,0.96)]">对比</span>
+          </button>
 
-      {/* 3. 右侧动作组合：收藏 / 加购 / 购买 */}
-      <div className="relative z-10 ml-[16px] flex shrink-0 items-center gap-[8px]" data-node-id="177:2436">
+          <button
+            type="button"
+            aria-label="客服咨询"
+            onPointerEnter={(e) => updatePointer('service', e)}
+            onPointerMove={(e) => updatePointer('service', e)}
+            onPointerLeave={() => clearHover('service')}
+            className="relative z-10 flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[100px] px-[18px] text-[16px] leading-[22px] font-semibold whitespace-nowrap active:opacity-85"
+          >
+            <SpatialPillLayers
+              hasIdlePlatter
+              isActive={false}
+              isHovered={serviceSpot.isHovered}
+              x={serviceSpot.x}
+              y={serviceSpot.y}
+              hasCoords={serviceSpot.hasCoords}
+              spotlightSize={68}
+            />
+            <span className="relative z-10 text-[rgba(255,255,255,0.96)]">客服</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={detailMode === '3d'}
+            onPointerEnter={(e) => updatePointer('3d', e)}
+            onPointerMove={(e) => updatePointer('3d', e)}
+            onPointerLeave={() => clearHover('3d')}
+            onClick={() => onSelectMode('3d')}
+            className="relative z-10 flex h-[44px] shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-[100px] px-[20px] text-[17px] leading-[22px] font-semibold whitespace-nowrap active:opacity-85"
+          >
+            <SpatialPillLayers
+              hasIdlePlatter
+              isActive={detailMode === '3d'}
+              isHovered={mode3dSpot.isHovered}
+              x={mode3dSpot.x}
+              y={mode3dSpot.y}
+              hasCoords={mode3dSpot.hasCoords}
+              spotlightSize={64}
+            />
+            <span className="relative z-10 text-[rgba(255,255,255,0.96)]">3D</span>
+          </button>
+        </div>
+      )}
+
+      {/* 2. 右侧动作组合：收藏 / 加购 / 购买 */}
+      <div
+        className={`relative z-10 flex shrink-0 items-center gap-[8px] ${!isFloating3dPanel ? 'ml-[16px]' : ''}`}
+        data-node-id="177:2436"
+      >
         {/* 收藏：左侧半圆胶囊 (100px) + 右侧统一 8px 标准圆角 */}
         <button
           type="button"

@@ -7,6 +7,7 @@ import {
 import {
   CAMERA_VIEW_OPTIONS,
   EXPERIMENT_VIDEO_PRESETS,
+  VIDEO_DEFAULT_BRAND,
   resolveExperimentVideoPreset,
   type CameraViewMode,
   type ExperimentPolarity,
@@ -14,7 +15,9 @@ import {
   type NegativeDimensionsState,
   type PlatformBrand,
   type StageMode,
+  type UiModuleMode,
 } from '../../config/stageConfig';
+import { isTabRecordingSupported } from '../../utils/autoRecorder';
 
 interface StageSwitcherProps {
   mode: StageMode;
@@ -23,6 +26,7 @@ interface StageSwitcherProps {
   polarity: ExperimentPolarity;
   negativeDimensions: NegativeDimensionsState;
   brand: PlatformBrand;
+  uiModule?: UiModuleMode;
   onChangeMode: (nextMode: StageMode) => void;
   onChangeCameraView: (nextView: CameraViewMode) => void;
   onToggleHeadFollow: () => void;
@@ -30,11 +34,16 @@ interface StageSwitcherProps {
   onToggleNegativeDimension: (key: keyof NegativeDimensionsState) => void;
   onApplyNegativeDimensions: (nextDimensions: NegativeDimensionsState) => void;
   onChangeBrand: (nextBrand: PlatformBrand) => void;
+  onChangeUiModule?: (nextModule: UiModuleMode) => void;
   onReplaySplashAd: () => void;
   isAutoDemoRunning?: boolean;
   isWaitingAutoDemoScene?: boolean;
   autoDemoProgressSec?: number;
   onToggleAutoDemo?: () => void;
+  isAutoRecording?: boolean;
+  isPackingZip?: boolean;
+  onStartAutoRecordSingle?: () => void;
+  onStartAutoRecordBatch?: () => void;
 }
 
 const STAGE_MODE_BUTTONS: ReadonlyArray<{
@@ -46,39 +55,39 @@ const STAGE_MODE_BUTTONS: ReadonlyArray<{
   { id: 'image', label: '静图' },
 ];
 
-/** 对齐问卷 8 段视频的默认平台名平衡映射 */
-const VIDEO_DEFAULT_BRAND: Record<ExperimentVideoId, PlatformBrand> = {
-  V1: 'A',
-  V2: 'B',
-  V3: 'B',
-  V4: 'A',
-  V5: 'B',
-  V6: 'A',
-  V7: 'A',
-  V8: 'B',
-};
-
 /**
  * 底部隐藏式双容器调试条（默认隐藏，悬停对应角落显示）：
  * - 左下角：基础场景与镜头调试（高质量 3D / 低质量 3D / 静图、全景 / 桌面、镜头跟随鼠标）
- * - 右下角：独立自动演示容器（直接选择问卷视频1–视频8编号并启停演示）
+ * - 右下角：独立自动演示与自动录制容器（选择视频1–视频8，支持自动演示、单段自动录制与一键全录打包 ZIP）
  */
 export function StageSwitcher({
   mode,
   cameraView,
   headFollow,
   negativeDimensions,
+  uiModule = 'classic',
   onChangeMode,
   onChangeCameraView,
   onToggleHeadFollow,
   onApplyNegativeDimensions,
   onChangeBrand,
+  onChangeUiModule,
   isAutoDemoRunning = false,
   isWaitingAutoDemoScene = false,
   autoDemoProgressSec = 0,
   onToggleAutoDemo,
+  isAutoRecording = false,
+  isPackingZip = false,
+  onStartAutoRecordSingle,
+  onStartAutoRecordBatch,
 }: StageSwitcherProps) {
+  // 自动录制或打包压缩包期间隐藏底部调试条，防止误触或悬停入镜（录制中可按 Esc 或浏览器顶部「停止共享」中止）
+  if (isAutoRecording || isPackingZip) {
+    return null;
+  }
+
   const is3D = mode !== 'image';
+  const recordingSupported = isTabRecordingSupported();
   const activePreset = resolveExperimentVideoPreset(negativeDimensions);
   const elapsedMs = Math.max(0, Math.min(AUTO_DEMO_DURATION_MS, autoDemoProgressSec * 1000));
   const demoStatus = resolveAutoDemoStatus(elapsedMs, negativeDimensions.io);
@@ -167,6 +176,36 @@ export function StageSwitcher({
           >
             镜头跟随鼠标
           </button>
+
+          {onChangeUiModule && (
+            <>
+              <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-white/20" />
+              <button
+                type="button"
+                onClick={() => onChangeUiModule('classic')}
+                aria-pressed={uiModule === 'classic'}
+                className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none transition-colors duration-150 ${
+                  uiModule === 'classic'
+                    ? 'bg-white/25 font-medium text-white'
+                    : 'text-white/60 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                原版 UI
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeUiModule('redesign')}
+                aria-pressed={uiModule === 'redesign'}
+                className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] leading-none transition-colors duration-150 ${
+                  uiModule === 'redesign'
+                    ? 'bg-[#D4714A] font-medium text-white'
+                    : 'text-white/60 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                新设计 UI
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -221,6 +260,36 @@ export function StageSwitcher({
                   : `停止演示 · ${currentPhase.shortLabel} ${displaySec}秒`
                 : '自动演示'}
             </button>
+
+            {recordingSupported && !isAutoDemoRunning && onStartAutoRecordSingle && (
+              <>
+                <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-white/20" />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onStartAutoRecordSingle();
+                  }}
+                  title={`自动录制当前选中的视频${activePreset.id.slice(1)}（${totalSec} 秒结束后自动下载，按 Esc 可随时中止）`}
+                  className="shrink-0 cursor-pointer rounded-full bg-[#e5484d]/85 px-2.5 py-1 text-[11px] font-medium leading-none text-white transition-colors duration-150 hover:bg-[#e5484d]"
+                >
+                  自动录制
+                </button>
+                {onStartAutoRecordBatch && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onStartAutoRecordBatch();
+                    }}
+                    title="授权一次当前标签页后，自动连录全部 8 个实验视频（V1–V8），自动命名并打包成一个 ZIP 压缩包下载（按 Esc 可随时中止）"
+                    className="shrink-0 cursor-pointer rounded-full bg-[#3b82f6]/85 px-2.5 py-1 text-[11px] font-medium leading-none text-white transition-colors duration-150 hover:bg-[#3b82f6]"
+                  >
+                    一键全录 ZIP
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

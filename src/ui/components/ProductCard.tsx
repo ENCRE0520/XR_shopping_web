@@ -8,6 +8,8 @@ export interface ProductItem {
   price: number;
   tags: string[];
   imageUrl?: string;
+  /** 商品所属品类（如 灯具 / 沙发 / 餐厨），用于详情规格与售后文案匹配 */
+  category?: string;
 }
 
 interface ProductCardProps {
@@ -35,8 +37,8 @@ export const ProductCard = memo(function ProductCard({
         isSelected ? 'bg-[#fafafa]' : 'bg-white'
       }`}
     >
-      {/* 商品主图槽位 (256 × 214)，保留充裕下方信息区以完整容纳多行 Tag */}
-      <div className="relative flex h-[214px] w-full shrink-0 items-center justify-center overflow-hidden bg-[#f5f5f7]">
+      {/* 商品主图槽位 (256 × 232)，收紧下方信息区底部留白同时完整容纳两行 Tag */}
+      <div className="relative flex h-[232px] w-full shrink-0 items-center justify-center overflow-hidden bg-[#f5f5f7]">
         {product.imageUrl && (
           <img
             src={product.imageUrl}
@@ -54,7 +56,7 @@ export const ProductCard = memo(function ProductCard({
       </div>
 
       {/* 商品详情区域 */}
-      <div className="flex w-full flex-1 flex-col items-start gap-[4px] px-[16px] py-[10px]">
+      <div className="flex w-full flex-1 flex-col items-start gap-[4px] px-[16px] pt-[10px] pb-[8px]">
         {/* 标题 + 价格行 */}
         <div className="flex w-full items-start justify-between leading-none font-medium whitespace-nowrap">
           <h3 className="text-[18px] leading-[26px] font-medium text-black">
@@ -77,7 +79,7 @@ export const ProductCard = memo(function ProductCard({
             {product.tags.map((tag, index) => (
               <span
                 key={`${product.id}-tag-${index}`}
-                className="corner-superellipse flex items-center justify-center rounded-[12px] border border-[rgba(0,0,0,0.14)] bg-white px-[6px] py-[3px] text-[11px] leading-[16px] font-medium whitespace-nowrap text-[#98989d]"
+                className="flex items-center justify-center rounded-[12px] border border-[rgba(0,0,0,0.14)] bg-white px-[6px] py-[3px] text-[11px] leading-[16px] font-medium whitespace-nowrap text-[#98989d]"
               >
                 {tag}
               </span>

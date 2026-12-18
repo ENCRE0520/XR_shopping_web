@@ -175,6 +175,179 @@ html.auto-demo-cursor-hidden * {
   will-change: transform, opacity, filter;
 }
 
+/* 商品详情概览 <-> 3D 模式 460ms 纯 GPU 裁切与倾转过渡（静止态卸载 clip-path 以保留原生 superellipse(1.5) 圆角） */
+@keyframes detailEnter3dClip {
+  0% {
+    clip-path: inset(0px 0px 0px 0px round 69px);
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+  }
+  100% {
+    clip-path: inset(0px 0px 0px 770px round 69px);
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+  }
+}
+
+@keyframes detailExit3dClip {
+  0% {
+    clip-path: inset(0px 0px 0px 770px round 69px);
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+  }
+  100% {
+    clip-path: inset(0px 0px 0px 0px round 69px);
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+  }
+}
+
+@keyframes detailEnter3dBackdrop {
+  0% {
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+  }
+  100% {
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+    border-top-left-radius: 69px;
+    border-bottom-left-radius: 69px;
+  }
+}
+
+@keyframes detailExit3dBackdrop {
+  0% {
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+    border-top-left-radius: 69px;
+    border-bottom-left-radius: 69px;
+  }
+  100% {
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+  }
+}
+
+@keyframes detailEnter3dShadowOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+  }
+  50% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+  }
+}
+
+@keyframes detailEnter3dShadowIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+  }
+}
+
+@keyframes detailExit3dShadowIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+  }
+}
+
+@keyframes detailExit3dShadowOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg);
+  }
+  50% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg);
+  }
+}
+
+.animate-detail-enter-3d-clip {
+  animation: detailEnter3dClip 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, clip-path;
+}
+
+.animate-detail-exit-3d-clip {
+  animation: detailExit3dClip 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, clip-path;
+}
+
+.animate-detail-enter-3d-backdrop {
+  animation: detailEnter3dBackdrop 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.animate-detail-exit-3d-backdrop {
+  animation: detailExit3dBackdrop 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.animate-detail-enter-3d-shadow-out {
+  animation: detailEnter3dShadowOut 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes detailEnter3dBack {
+  0% {
+    transform: translate3d(0px, 0, 0);
+  }
+  100% {
+    transform: translate3d(770px, 0, 0);
+  }
+}
+
+@keyframes detailExit3dBack {
+  0% {
+    transform: translate3d(770px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0px, 0, 0);
+  }
+}
+
+.animate-detail-enter-3d-back {
+  animation: detailEnter3dBack 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.animate-detail-exit-3d-back {
+  animation: detailExit3dBack 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+
+.animate-detail-enter-3d-shadow-in {
+  animation: detailEnter3dShadowIn 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-detail-exit-3d-shadow-in {
+  animation: detailExit3dShadowIn 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-detail-exit-3d-shadow-out {
+  animation: detailExit3dShadowOut 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 /* visionOS 桌面首页 <-> 空间购应用启动与退出空间纵深转场（以屏幕中心为原点辐射放大，缩放 -> 模糊 -> 渐隐错峰触发） */
 @keyframes homeIconScaleOut {
   0% {

@@ -419,12 +419,12 @@ export const PRODUCT_LONG_SPECS: Record<string, ProductLongSpecData> = {
     ],
     "careNote": "设备与所连接音箱之间的合适距离可能因墙壁结构而异。 无干扰的情况下，范围至少为10米。",
     "longDetailImages": [
-      "/assets/products/long/lamp-acoustic-glow/0.webp",
-      "/assets/products/long/lamp-acoustic-glow/1.webp",
-      "/assets/products/long/lamp-acoustic-glow/2.webp",
-      "/assets/products/long/lamp-acoustic-glow/3.webp",
-      "/assets/products/long/lamp-acoustic-glow/4.webp",
-      "/assets/products/long/lamp-acoustic-glow/5.webp"
+      "/assets/products/gallery/lamp-acoustic-glow/1.webp",
+      "/assets/products/gallery/lamp-acoustic-glow/2.webp",
+      "/assets/products/gallery/lamp-acoustic-glow/3.webp",
+      "/assets/products/gallery/lamp-acoustic-glow/4.webp",
+      "/assets/products/gallery/lamp-acoustic-glow/5.webp",
+      "/assets/products/gallery/lamp-acoustic-glow/6.webp"
     ]
   },
   "lamp-sky-dimmer": {
@@ -1439,6 +1439,24 @@ export const PRODUCT_LONG_SPECS: Record<string, ProductLongSpecData> = {
   }
 };
 
+import { IKEA_CATALOG } from './ikeaCatalog';
+
+/** 宜家目录商品的完整规格（由脚本从宜家官网采集） */
+const IKEA_LONG_SPECS: Record<string, ProductLongSpecData> = Object.fromEntries(
+  IKEA_CATALOG.map((entry) => [
+    entry.id,
+    {
+      ...entry.specs,
+      // 长图详情：主图之后衔接一张宜家场景图
+      longDetailImages: entry.galleryImages.slice(1),
+    },
+  ])
+);
+
 export function getProductLongSpecs(productId: string): ProductLongSpecData {
-  return PRODUCT_LONG_SPECS[productId] ?? PRODUCT_LONG_SPECS['lamp-acoustic-glow'];
+  return (
+    PRODUCT_LONG_SPECS[productId] ??
+    IKEA_LONG_SPECS[productId] ??
+    PRODUCT_LONG_SPECS['lamp-acoustic-glow']
+  );
 }

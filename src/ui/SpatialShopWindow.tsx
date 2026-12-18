@@ -48,19 +48,25 @@ import { TabBar, type NavTabId } from './components/TabBar';
 import { Toolbar, type ToolbarFilterId } from './components/Toolbar';
 import { useAnimatedPresence } from './components/useAnimatedPresence';
 import { WindowControls } from './components/WindowControls';
+import { SpatialForegroundLayer } from './SpatialViewport';
 
 export interface ShopDemoHandle {
   resetForDemo: () => void;
+  scrollShelf: (targetTop: number, durationMs?: number) => void;
   highlightProduct: (productId: string) => void;
   triggerIoSplashRedirect: () => void;
   returnToShelf: () => void;
   openProductDetail: (productId: string) => void;
+  selectDetailSlide: (index: number) => void;
   dismissCouponModal: () => void;
   scrollDetailAside: (targetTop: number, durationMs?: number) => void;
   enter3dMode: () => void;
+  exit3dMode: () => void;
+  selectDetailColor: (index: number) => void;
   enterCheckout: () => void;
   openApplePay: () => void;
   confirmApplePay: () => void;
+  closeOrderComplete: () => void;
 }
 
 interface SpatialShopWindowProps {
@@ -106,6 +112,8 @@ const WINDOW_OFFSET_MIN_X = -340;
 const WINDOW_OFFSET_MAX_X = 340;
 const WINDOW_OFFSET_MIN_Y = -140;
 const WINDOW_OFFSET_MAX_Y = 220;
+const WINDOW_CAMERA_DISTANCE_PX = 1250;
+const WINDOW_DRAG_HOLD_PITCH_DEG = 3.5;
 
 type SplashMode = 'none' | 'positive' | 'negative';
 
@@ -263,6 +271,7 @@ export const SpatialShopWindow = memo(
     initialState.productId === 'lamp-acoustic-glow' ? 0 : 1
   );
   const [detailScrollTop, setDetailScrollTop] = useState(0);
+  const [detailSlideSignal, setDetailSlideSignal] = useState<{ index: number; seq: number } | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<Record<string, boolean>>({});
   const [cartIds, setCartIds] = useState<Record<string, boolean>>({});
 
@@ -569,6 +578,7 @@ export const SpatialShopWindow = memo(
       setDetailSizeIndex(targetProduct.id === 'lamp-acoustic-glow' ? 0 : 1);
       detailScrollTopRef.current = 0;
       setDetailScrollTop(0);
+      setDetailSlideSignal(null);
 
       if (activeViewRef.current === 'detail') {
         return;
@@ -821,7 +831,8 @@ export const SpatialShopWindow = memo(
     clearCouponPopupTimer,
   ]);
 
-  // 进入 3D 模式时将底层 WebGL 景深加深、阴影开启与台灯入场错峰 260ms，避开窗口收起最快的起手峰值帧；退出 3D 时立即同步
+  // 分步完成 3D 切换：第一步先让主窗口收窄与 15° 倾转在纯 GPU 合成层流畅跑完（460ms），
+  // 待窗口落位并让出两帧渲染周期后，第二步再唤醒底层 WebGL 舞台、景深虚化与 3D 台灯入场，彻底避免动效与加载抢占主线程
   useEffect(() => {
     if (product3dSyncTimerRef.current !== null) {
       window.clearTimeout(product3dSyncTimerRef.current);
@@ -834,19 +845,23 @@ export const SpatialShopWindow = memo(
     }
 
     if (modeTransition === 'entering-3d') {
-      product3dSyncTimerRef.current = window.setTimeout(() => {
-        product3dSyncTimerRef.current = null;
-        onProduct3dActiveChange?.(true);
-      }, 260);
-    } else {
-      onProduct3dActiveChange?.(true);
+      return;
     }
 
-  return () => {
-      if (product3dSyncTimerRef.current !== null) {
-        window.clearTimeout(product3dSyncTimerRef.current);
-        product3dSyncTimerRef.current = null;
-      }
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (!cancelled) {
+          onProduct3dActiveChange?.(true);
+        }
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
     };
   }, [is3dPanelActive, modeTransition, onProduct3dActiveChange]);
 
@@ -989,16 +1004,21 @@ export const SpatialShopWindow = memo(
 
   const demoActionsRef = useRef<ShopDemoHandle>({
     resetForDemo: () => {},
+    scrollShelf: () => {},
     highlightProduct: () => {},
     triggerIoSplashRedirect: () => {},
     returnToShelf: () => {},
     openProductDetail: () => {},
+    selectDetailSlide: () => {},
     dismissCouponModal: () => {},
     scrollDetailAside: () => {},
     enter3dMode: () => {},
+    exit3dMode: () => {},
+    selectDetailColor: () => {},
     enterCheckout: () => {},
     openApplePay: () => {},
     confirmApplePay: () => {},
+    closeOrderComplete: () => {},
   });
   demoActionsRef.current = {
     resetForDemo: () => {
@@ -1014,6 +1034,7 @@ export const SpatialShopWindow = memo(
       setModeTransition('idle');
       setSubviewTransition('idle');
       setDetailMode('overview');
+      setDetailSlideSignal(null);
       setActiveSpecMenu(null);
       setActiveCouponModal(null);
       setShowApplePayModal(false);
@@ -1035,6 +1056,10 @@ export const SpatialShopWindow = memo(
       setActiveView('shelf');
       setSplashMode(negativeIO ? 'negative' : 'positive');
     },
+    scrollShelf: (targetTop: number, durationMs = 760) => {
+      const shelfEl = rootDivRef.current?.querySelector<HTMLElement>('[data-page-layer="shelf"]');
+      smoothScrollElementTop(shelfEl ?? null, targetTop, durationMs, demoScrollRafRef);
+    },
     highlightProduct: (productId: string) => {
       setSelectedProductId(productId);
       const shelfEl = rootDivRef.current?.querySelector<HTMLElement>('[data-page-layer="shelf"]');
@@ -1055,6 +1080,9 @@ export const SpatialShopWindow = memo(
     openProductDetail: (productId: string) => {
       handleOpenProductDetail(productId);
     },
+    selectDetailSlide: (index: number) => {
+      setDetailSlideSignal((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
+    },
     dismissCouponModal: () => {
       if (!activeCouponModalRef.current) return;
       clearAutoDismissCouponTimer();
@@ -1074,6 +1102,12 @@ export const SpatialShopWindow = memo(
     enter3dMode: () => {
       handleSelectDetailMode('3d');
     },
+    exit3dMode: () => {
+      handleSelectDetailMode('overview');
+    },
+    selectDetailColor: (index: number) => {
+      handleSelectColorIndex(index);
+    },
     enterCheckout: () => {
       handleBuyNow();
     },
@@ -1083,23 +1117,36 @@ export const SpatialShopWindow = memo(
     confirmApplePay: () => {
       setAutoConfirmPaySignal((n) => n + 1);
     },
+    closeOrderComplete: () => {
+      if (onExitToHome) {
+        onExitToHome();
+      } else {
+        handleReturnToShelf();
+      }
+    },
   };
 
   useImperativeHandle(
     ref,
     () => ({
       resetForDemo: () => demoActionsRef.current.resetForDemo(),
+      scrollShelf: (targetTop: number, durationMs?: number) =>
+        demoActionsRef.current.scrollShelf(targetTop, durationMs),
       highlightProduct: (productId: string) => demoActionsRef.current.highlightProduct(productId),
       triggerIoSplashRedirect: () => demoActionsRef.current.triggerIoSplashRedirect(),
       returnToShelf: () => demoActionsRef.current.returnToShelf(),
       openProductDetail: (productId: string) => demoActionsRef.current.openProductDetail(productId),
+      selectDetailSlide: (index: number) => demoActionsRef.current.selectDetailSlide(index),
       dismissCouponModal: () => demoActionsRef.current.dismissCouponModal(),
       scrollDetailAside: (targetTop: number, durationMs?: number) =>
         demoActionsRef.current.scrollDetailAside(targetTop, durationMs),
       enter3dMode: () => demoActionsRef.current.enter3dMode(),
+      exit3dMode: () => demoActionsRef.current.exit3dMode(),
+      selectDetailColor: (index: number) => demoActionsRef.current.selectDetailColor(index),
       enterCheckout: () => demoActionsRef.current.enterCheckout(),
       openApplePay: () => demoActionsRef.current.openApplePay(),
       confirmApplePay: () => demoActionsRef.current.confirmApplePay(),
+      closeOrderComplete: () => demoActionsRef.current.closeOrderComplete(),
     }),
     []
   );
@@ -1151,8 +1198,8 @@ export const SpatialShopWindow = memo(
     let scaleY = fallbackScale;
     const rect = rootDivRef.current?.getBoundingClientRect();
     if (rect && rect.width > 10 && rect.height > 10) {
-      scaleX = rect.width / 1280;
-      scaleY = rect.height / 720;
+      scaleX = Math.max(rect.width / 1280, fallbackScale * 0.85);
+      scaleY = Math.max(rect.height / 720, fallbackScale * 0.85);
     }
     const safeScaleX = Math.max(scaleX, 0.2);
     const safeScaleY = Math.max(scaleY, 0.2);
@@ -1176,15 +1223,42 @@ export const SpatialShopWindow = memo(
     setWindowOffset({ x: 0, y: 0 });
   }, []);
 
+  // 仅在商品详情概览 <-> 3D 模式 460ms 过渡期间启用纯 GPU 分层裁切（固定 1280px 宽度 + GPU clip-path + 固定 510px 右侧毛玻璃）；
+  // 过渡结束后自动卸载 clip-path，恢复原生 corner-shape: superellipse(1.5) 圆角与精确 510px/1280px 宽度
+  const isDetail3dSplit =
+    !showSplashAd &&
+    !showPositiveSplash &&
+    windowLaunchPhase === 'idle' &&
+    activeView === 'detail' &&
+    (detailMode === 'overview' || detailMode === '3d') &&
+    transitionPhase === 'idle' &&
+    subviewTransition === 'idle' &&
+    modeTransition !== 'idle';
+
+  const windowTransform = is3dPanelActive
+    ? 'translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg)'
+    : 'translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg)';
+
   const windowGlassShell = resolveGlassLaunchShell({
     control: glassControl,
-    baseTransform: is3dPanelActive
-      ? 'translate3d(234px, 0, 0) perspective(1200px) rotateY(-15deg)'
-      : 'translate3d(0px, 0, 0) perspective(1200px) rotateY(0deg)',
+    baseTransform: windowTransform,
     idleBoxShadow: '0 28px 72px rgba(0, 0, 0, 0.28)',
   });
 
+  // 拖拽调整窗口位置时，整个空间 UI 沿以摄影机为圆心的球面自动偏转朝向摄影机，按住底部横条时叠加轻微托举仰角
+  const windowFacingYawDeg =
+    (-Math.atan2(windowOffset.x, WINDOW_CAMERA_DISTANCE_PX) * 180) / Math.PI;
+  const windowFacingPitchDeg =
+    (Math.atan2(windowOffset.y, WINDOW_CAMERA_DISTANCE_PX) * 180) / Math.PI;
+  const windowTiltXDeg =
+    windowFacingPitchDeg + (isDraggingWindow ? WINDOW_DRAG_HOLD_PITCH_DEG : 0);
+  const windowSpatialTransform = `perspective(1400px) rotateY(${windowFacingYawDeg.toFixed(2)}deg) rotateX(${windowTiltXDeg.toFixed(2)}deg)`;
+  const windowSpatialTransition = isDraggingWindow
+    ? 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)'
+    : 'left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
+
   return (
+    <>
     <div
       ref={rootDivRef}
       data-node-id={
@@ -1216,12 +1290,62 @@ export const SpatialShopWindow = memo(
       style={{
         left: `${WINDOW_BASE_LEFT + windowOffset.x}px`,
         top: `${WINDOW_BASE_TOP + windowOffset.y}px`,
-        transition: isDraggingWindow
-          ? 'none'
-          : 'left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+        transform: windowSpatialTransform,
+        transformOrigin: 'center center',
+        transition: windowSpatialTransition,
       }}
     >
-      {/* 主玻璃窗口：在 3D 模式下由 1280px 平滑向右收窄并倾转为右侧 510px 悬浮栏，backdropFilter 直接作用于自身以保持背景模糊 */}
+      {/* 详情 <-> 3D 模式 460ms 过渡期独立外投影代理层：避免 GPU clip-path 裁掉外投影，全程零重排零模糊开销 */}
+      {isDetail3dSplit && (
+        <>
+          <div
+            aria-hidden="true"
+            className={`corner-superellipse pointer-events-none absolute right-0 top-0 z-0 h-[720px] w-[1280px] rounded-[69px] ${
+              modeTransition === 'entering-3d'
+                ? 'animate-detail-enter-3d-shadow-out'
+                : 'animate-detail-exit-3d-shadow-in'
+            }`}
+            style={{
+              boxShadow: '0 28px 72px rgba(0, 0, 0, 0.28)',
+              transformOrigin: '1025px 360px',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className={`corner-superellipse pointer-events-none absolute right-0 top-0 z-0 h-[720px] w-[510px] rounded-[69px] ${
+              modeTransition === 'entering-3d'
+                ? 'animate-detail-enter-3d-shadow-in'
+                : 'animate-detail-exit-3d-shadow-out'
+            }`}
+            style={{
+              boxShadow: '0 28px 72px rgba(0, 0, 0, 0.28)',
+              transformOrigin: 'center center',
+            }}
+          />
+        </>
+      )}
+
+      {/* 详情 <-> 3D 模式 460ms 过渡期右侧 510px 固定毛玻璃底板：挂载在 clip-path 外层避免打断 Backdrop Root */}
+      {isDetail3dSplit && (
+        <div
+          aria-hidden="true"
+          className={`corner-superellipse pointer-events-none absolute right-0 top-0 z-[5] h-[720px] w-[510px] ${
+            modeTransition === 'entering-3d'
+              ? 'animate-detail-enter-3d-backdrop'
+              : 'animate-detail-exit-3d-backdrop'
+          }`}
+          style={{
+            backgroundColor: 'rgba(128, 128, 128, 0.3)',
+            backdropFilter: 'blur(50px) saturate(1.12)',
+            WebkitBackdropFilter: 'blur(50px) saturate(1.12)',
+            borderTopRightRadius: '69px',
+            borderBottomRightRadius: '69px',
+            transformOrigin: 'center center',
+          }}
+        />
+      )}
+
+      {/* 主玻璃窗口：静止态使用原生 width 与 corner-superellipse(1.5) 圆角；460ms 3D 切换期间启用纯 GPU clip-path 避免布局重排 */}
       <section
         aria-label={
           showSplashAd
@@ -1257,19 +1381,39 @@ export const SpatialShopWindow = memo(
                         ? '171:1285'
                         : '139:739'
         }
-        className="corner-superellipse pointer-events-auto absolute top-0 z-10 h-[720px] overflow-hidden rounded-[69px]"
-        style={{
-          // 锚定右缘 right: 0，避免右侧 510px 详情栏在收起期间发生布局位移；全程保留原生 superellipse(1.5) 圆角与连续外投影
-          right: '0px',
-          width: is3dPanelActive ? '510px' : '1280px',
-          transformOrigin: 'center center',
-          contain: 'layout style',
-          ...windowGlassShell.style,
-          transition:
-            windowLaunchPhase !== 'idle'
-              ? windowGlassShell.style.transition
-              : 'width 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
+        className={`corner-superellipse absolute top-0 z-10 h-[720px] overflow-hidden rounded-[69px] ${
+          isDetail3dSplit
+            ? modeTransition === 'entering-3d'
+              ? 'pointer-events-none animate-detail-enter-3d-clip'
+              : 'pointer-events-none animate-detail-exit-3d-clip'
+            : 'pointer-events-auto'
+        }`}
+        style={
+          isDetail3dSplit
+            ? {
+                right: '0px',
+                width: '1280px',
+                transformOrigin: '1025px 360px',
+                backgroundColor: 'transparent',
+                backdropFilter: 'none',
+                WebkitBackdropFilter: 'none',
+                boxShadow: 'none',
+                contain: 'layout style',
+              }
+            : {
+                right: '0px',
+                width: is3dPanelActive ? '510px' : '1280px',
+                transformOrigin: 'center center',
+                contain: 'layout style',
+                ...windowGlassShell.style,
+                transition:
+                  windowLaunchPhase !== 'idle'
+                    ? windowGlassShell.style.transition
+                    : activeView === 'detail' && (detailMode === 'overview' || detailMode === '3d')
+                      ? 'none'
+                      : 'width 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }
+        }
       >
         <div
           className={`relative h-full w-full ${windowGlassShell.contentOpacityDurationClass}`}
@@ -1456,6 +1600,7 @@ export const SpatialShopWindow = memo(
                         }
                       : undefined
                   }
+                  demoSlideSignal={detailSlideSignal}
                 />
               </div>
             )}
@@ -1498,6 +1643,7 @@ export const SpatialShopWindow = memo(
                     : '返回货架首页'
               }
               backOnLightBackdrop={!is3dPanelActive}
+              backTransitionPhase={isDetail3dSplit ? modeTransition : 'idle'}
             />
           </div>
         )}
@@ -1568,172 +1714,217 @@ export const SpatialShopWindow = memo(
           />
         )}
 
-        {/* 1px 随空间光影变化的 Glass Specular 描边覆盖层（全程紧贴原生 superellipse 轮廓，无断层） */}
-        <GlassSpecularBorder
-          strokeWidth={1}
-          roundedClassName="rounded-[69px]"
-          superellipse
-          className="z-40"
-        />
+        {/* 1px 随空间光影变化的 Glass Specular 描边覆盖层（在详情 <-> 3D 模式中分全宽与 510px 双层淡切，避免遮罩逐帧重栅格化） */}
+        {isDetail3dSplit ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-40 transition-opacity duration-[220ms] ease-out"
+              style={{ opacity: is3dPanelActive ? 0 : 1 }}
+            >
+              <GlassSpecularBorder
+                strokeWidth={1}
+                roundedClassName="rounded-[69px]"
+                superellipse
+              />
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 top-0 z-40 h-full w-[510px] transition-opacity duration-[220ms] ease-out"
+              style={{ opacity: is3dPanelActive ? 1 : 0 }}
+            >
+              <GlassSpecularBorder
+                strokeWidth={1}
+                roundedClassName="rounded-[69px]"
+                superellipse
+              />
+            </div>
+          </>
+        ) : (
+          <GlassSpecularBorder
+            strokeWidth={1}
+            roundedClassName="rounded-[69px]"
+            superellipse
+            className="z-40"
+          />
+        )}
         </div>
       </section>
+    </div>
 
-      {/* 规格选择 Context Menu：同级挂载在窗口外层，保留完整毛玻璃模糊并随 3D 模式倾转 */}
-      {!showSplashChromeOnly &&
-        activeView === 'detail' &&
-        (detailMode === 'overview' || detailMode === '3d') &&
-        transitionPhase === 'idle' &&
-        modeTransition === 'idle' &&
-        activeSpecMenu !== null && (
-          <div
-            className="pointer-events-none absolute top-0 z-40 h-[720px]"
-            style={{
-              left: is3dPanelActive ? '1004px' : '0px',
-              width: is3dPanelActive ? '510px' : '1280px',
-            }}
-          >
-            <SpecContextMenu
-              mode={activeSpecMenu}
-              topPx={Math.max(
-                24,
-                Math.min(
-                  480,
-                  (negativeDI
-                    ? activeSpecMenu === 'color'
-                      ? 345
-                      : 400
-                    : activeSpecMenu === 'color'
-                      ? 221
-                      : 281) - detailScrollTop
-                )
-              )}
+    {/* 独立靠前 3D 前景平面（比主窗口更靠前 0.08m）：与主窗口同级渲染，避免静图模式回退内联时重复叠加 left/top 偏移 */}
+    <SpatialForegroundLayer>
+      <div
+        className={`pointer-events-none absolute h-[720px] w-[1280px] ${
+          windowLaunchPhase !== 'idle' ? 'z-30 [&_*]:!pointer-events-none' : 'z-20'
+        }`}
+        style={{
+          left: `${WINDOW_BASE_LEFT + windowOffset.x}px`,
+          top: `${WINDOW_BASE_TOP + windowOffset.y}px`,
+          transform: windowSpatialTransform,
+          transformOrigin: 'center center',
+          transition: windowSpatialTransition,
+        }}
+        >
+          {/* 规格选择 Context Menu：同级挂载在窗口外层，保留完整毛玻璃模糊并随 3D 模式倾转 */}
+          {!showSplashChromeOnly &&
+            activeView === 'detail' &&
+            (detailMode === 'overview' || detailMode === '3d') &&
+            transitionPhase === 'idle' &&
+            modeTransition === 'idle' &&
+            activeSpecMenu !== null && (
+              <div
+                className="pointer-events-none absolute top-0 z-40 h-[720px]"
+                style={{
+                  left: is3dPanelActive ? '1004px' : '0px',
+                  width: is3dPanelActive ? '510px' : '1280px',
+                }}
+              >
+                <SpecContextMenu
+                  mode={activeSpecMenu}
+                  topPx={Math.max(
+                    24,
+                    Math.min(
+                      480,
+                      (negativeDI
+                        ? activeSpecMenu === 'color'
+                          ? 345
+                          : 400
+                        : activeSpecMenu === 'color'
+                          ? 221
+                          : 281) - detailScrollTop
+                    )
+                  )}
+                  colors={activeDetailMeta.colors}
+                  selectedColorIndex={detailColorIndex}
+                  onSelectColor={handleSelectColorIndex}
+                  sizes={activeDetailMeta.sizes}
+                  selectedSizeIndex={detailSizeIndex}
+                  onSelectSize={setDetailSizeIndex}
+                  onClose={() => setActiveSpecMenu(null)}
+                />
+              </div>
+            )}
+
+          {/* 底部居中悬浮 Toolbar（开屏过渡期间隐藏；详情/会场/结算确认模式各自适配；下单完成态不展示底部栏） */}
+          {showSplashChromeOnly ? null : activeView === 'detail' ? (
+            <DetailToolbar
+              variant={is3dPanelActive ? '3d-panel' : 'detail'}
+              detailMode={detailMode}
+              negativeDI={negativeDI}
+              onSelectMode={handleSelectDetailMode}
+              isFavorited={isFavorited}
+              onToggleFavorite={handleToggleFavorite}
+              isAddedToCart={isAddedToCart}
+              onAddToCart={handleAddToCart}
+              onBuyNow={handleBuyNow}
+              primaryCtaLabel={negativeDI ? '立即抢购' : '购买'}
+              glassControl={chromeGlassControl}
+            />
+          ) : activeView === 'checkout' ? (
+            <CheckoutToolbar
+              totalPrice={activeDetailProduct.price}
+              negativeDI={negativeDI}
+              onCancel={handleCancelCheckout}
+              onConfirmPay={handleConfirmPayment}
+              glassControl={chromeGlassControl}
+            />
+          ) : activeView === 'promo-venue' ? (
+            <PromoVenueToolbar
+              activeFilter={promoFilter}
+              onSelectFilter={setPromoFilter}
+              glassControl={chromeGlassControl}
+            />
+          ) : activeView === 'shelf' ? (
+            <Toolbar
+              activeFilter={activeFilter}
+              onSelectFilter={setActiveFilter}
+              glassControl={chromeGlassControl}
+            />
+          ) : null}
+
+          {/* 最底部居中 Grabber 与关闭圆点（按住白条拖拽可调整窗口位置，悬停左侧圆点展开为关闭按钮，点击直接返回主页） */}
+          <WindowControls
+            variant={showSplashChromeOnly ? 'splash' : is3dPanelActive ? '3d-panel' : 'window'}
+            onCloseClick={onExitToHome ?? handleReturnToShelf}
+            onGrabberDragStart={handleGrabberDragStart}
+            onGrabberDragMove={handleGrabberDragMove}
+            onGrabberDragEnd={handleGrabberDragEnd}
+            onGrabberDoubleClick={handleGrabberDoubleClick}
+            glassControl={glassControl}
+          />
+
+          {/* A-04 3D 底部模型调试工具栏：从中心由模糊放大清晰并由透明淡入 */}
+          {!showSplashChromeOnly && show3dModelToolbar && (
+            <Model3dToolbar
               colors={activeDetailMeta.colors}
               selectedColorIndex={detailColorIndex}
               onSelectColor={handleSelectColorIndex}
-              sizes={activeDetailMeta.sizes}
-              selectedSizeIndex={detailSizeIndex}
-              onSelectSize={setDetailSizeIndex}
-              onClose={() => setActiveSpecMenu(null)}
+              isOneToOne={isOneToOne}
+              onToggleOneToOne={() => onToggleOneToOne?.()}
+              isBoundsActive={isBoundsActive}
+              onToggleBounds={() => onToggleBounds?.()}
+              showDimensions={showDimensions}
+              onToggleDimensions={() => onToggleDimensions?.()}
+              isPlacedOnTable={lampPlacement === 'tabletop'}
+              onTogglePlaceOnTable={() => onToggleLampPlacement?.()}
+              isLampOn={isLampOn}
+              onToggleLamp={() => onToggleLamp?.()}
+              onReset={() => {
+                handleSelectColorIndex(0);
+                onReset3dModel?.();
+              }}
+              onClose={() => handleSelectDetailMode('overview')}
+              animClassName={modelToolbarAnimClass}
             />
-          </div>
-        )}
+          )}
 
-      {/* 底部居中悬浮 Toolbar（开屏过渡期间隐藏；详情/会场/结算确认模式各自适配；下单完成态不展示底部栏） */}
-      {showSplashChromeOnly ? null : activeView === 'detail' ? (
-        <DetailToolbar
-          variant={is3dPanelActive ? '3d-panel' : 'detail'}
-          detailMode={detailMode}
-          onSelectMode={handleSelectDetailMode}
-          isFavorited={isFavorited}
-          onToggleFavorite={handleToggleFavorite}
-          isAddedToCart={isAddedToCart}
-          onAddToCart={handleAddToCart}
-          onBuyNow={handleBuyNow}
-          primaryCtaLabel={negativeDI ? '立即抢购' : '购买'}
-          glassControl={chromeGlassControl}
-        />
-      ) : activeView === 'checkout' ? (
-        <CheckoutToolbar
-          totalPrice={activeDetailProduct.price}
-          negativeDI={negativeDI}
-          onCancel={handleCancelCheckout}
-          onConfirmPay={handleConfirmPayment}
-          glassControl={chromeGlassControl}
-        />
-      ) : activeView === 'promo-venue' ? (
-        <PromoVenueToolbar
-          activeFilter={promoFilter}
-          onSelectFilter={setPromoFilter}
-          glassControl={chromeGlassControl}
-        />
-      ) : activeView === 'shelf' ? (
-        <Toolbar
-          activeFilter={activeFilter}
-          onSelectFilter={setActiveFilter}
-          glassControl={chromeGlassControl}
-        />
-      ) : null}
+          {/* 左侧悬浮 Tab Bar（开屏过渡期间隐藏；A-04 3D 模式下向左平滑让出至 x=170px） */}
+          {!showSplashChromeOnly && (
+            <TabBar
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+              leftOffsetPx={is3dPanelActive ? -198 : -96}
+              glassControl={chromeGlassControl}
+            />
+          )}
 
-      {/* 最底部居中 Grabber 与关闭圆点（按住白条拖拽可调整窗口位置，悬停左侧圆点展开为关闭按钮，点击直接返回主页） */}
-      <WindowControls
-        variant={showSplashChromeOnly ? 'splash' : is3dPanelActive ? '3d-panel' : 'window'}
-        onCloseClick={onExitToHome ?? handleReturnToShelf}
-        onGrabberDragStart={handleGrabberDragStart}
-        onGrabberDragMove={handleGrabberDragMove}
-        onGrabberDragEnd={handleGrabberDragEnd}
-        onGrabberDoubleClick={handleGrabberDoubleClick}
-        glassControl={glassControl}
-      />
+          {/* V-IO-01 / V-IO-02 / V-IO-03 负向进入弹窗阻碍层 */}
+          {couponPresence.renderedValue && (
+            <PromoCouponModal
+              variant={couponPresence.renderedValue.variant}
+              modalPhase={couponPresence.phase}
+              product={activeDetailProduct}
+              isCloseHighlighted={isAutoDismissingCoupon}
+              ctaSubtitle={couponPresence.renderedValue.ctaSubtitle}
+              onClaimAll={() =>
+                handlePromoModalPrimaryAction(couponPresence.renderedValue!.variant)
+              }
+              onDismiss={() => {
+                clearAutoDismissCouponTimer();
+                setIsAutoDismissingCoupon(false);
+                setActiveCouponModal(null);
+              }}
+            />
+          )}
 
-      {/* A-04 3D 底部模型调试工具栏：从中心由模糊放大清晰并由透明淡入 */}
-      {!showSplashChromeOnly && show3dModelToolbar && (
-        <Model3dToolbar
-          colors={activeDetailMeta.colors}
-          selectedColorIndex={detailColorIndex}
-          onSelectColor={handleSelectColorIndex}
-          isOneToOne={isOneToOne}
-          onToggleOneToOne={() => onToggleOneToOne?.()}
-          isBoundsActive={isBoundsActive}
-          onToggleBounds={() => onToggleBounds?.()}
-          showDimensions={showDimensions}
-          onToggleDimensions={() => onToggleDimensions?.()}
-          isPlacedOnTable={lampPlacement === 'tabletop'}
-          onTogglePlaceOnTable={() => onToggleLampPlacement?.()}
-          isLampOn={isLampOn}
-          onToggleLamp={() => onToggleLamp?.()}
-          onReset={() => {
-            handleSelectColorIndex(0);
-            onReset3dModel?.();
-          }}
-          onClose={() => handleSelectDetailMode('overview')}
-          animClassName={modelToolbarAnimClass}
-        />
-      )}
-
-      {/* 左侧悬浮 Tab Bar（开屏过渡期间隐藏；A-04 3D 模式下向左平滑让出至 x=170px） */}
-      {!showSplashChromeOnly && (
-        <TabBar
-          activeTab={activeTab}
-          onSelectTab={handleSelectTab}
-          leftOffsetPx={is3dPanelActive ? -198 : -96}
-          glassControl={chromeGlassControl}
-        />
-      )}
-
-      {/* V-IO-01 / V-IO-02 / V-IO-03 负向进入弹窗阻碍层 */}
-      {couponPresence.renderedValue && (
-        <PromoCouponModal
-          variant={couponPresence.renderedValue.variant}
-          modalPhase={couponPresence.phase}
-          product={activeDetailProduct}
-          isCloseHighlighted={isAutoDismissingCoupon}
-          ctaSubtitle={couponPresence.renderedValue.ctaSubtitle}
-          onClaimAll={() =>
-            handlePromoModalPrimaryAction(couponPresence.renderedValue!.variant)
-          }
-          onDismiss={() => {
-            clearAutoDismissCouponTimer();
-            setIsAutoDismissingCoupon(false);
-            setActiveCouponModal(null);
-          }}
-        />
-      )}
-
-      {/* A-07b / V-DI-02b 正负向复用的 Apple Pay Optic ID 付款确认弹窗 */}
-      {applePayPresence.renderedValue && (
-        <ApplePayConfirmModal
-          product={applePayPresence.renderedValue.product}
-          totalAmount={applePayPresence.renderedValue.totalAmount}
-          isNegativeMode={applePayPresence.renderedValue.isNegativeMode}
-          includeCouponBundle={applePayPresence.renderedValue.includeCouponBundle}
-          brand={brand}
-          modalPhase={applePayPresence.phase}
-          autoConfirmSignal={autoConfirmPaySignal}
-          onCancel={() => setShowApplePayModal(false)}
-          onConfirmPay={handleConfirmApplePay}
-        />
-      )}
-    </div>
+          {/* A-07b / V-DI-02b 正负向复用的 Apple Pay Optic ID 付款确认弹窗 */}
+          {applePayPresence.renderedValue && (
+            <ApplePayConfirmModal
+              product={applePayPresence.renderedValue.product}
+              totalAmount={applePayPresence.renderedValue.totalAmount}
+              isNegativeMode={applePayPresence.renderedValue.isNegativeMode}
+              includeCouponBundle={applePayPresence.renderedValue.includeCouponBundle}
+              brand={brand}
+              modalPhase={applePayPresence.phase}
+              autoConfirmSignal={autoConfirmPaySignal}
+              onCancel={() => setShowApplePayModal(false)}
+              onConfirmPay={handleConfirmApplePay}
+            />
+          )}
+      </div>
+    </SpatialForegroundLayer>
+    </>
   );
   })
 );

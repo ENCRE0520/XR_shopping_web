@@ -1,4 +1,4 @@
-import { type WheelEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type WheelEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { getProductDetailMeta } from '../../data/products';
 import { GlassSpecularBorder } from './GlassSpecularBorder';
 import type { ProductItem } from './ProductCard';
@@ -20,6 +20,7 @@ interface ProductDetailViewProps {
   onSelectProduct: (id: string) => void;
   onExpandSpecs?: () => void;
   onOpenCouponModal?: () => void;
+  demoSlideSignal?: { index: number; seq: number } | null;
 }
 
 const INDICATOR_DOT_SIZE = 6;
@@ -32,7 +33,7 @@ const INDICATOR_STEP = INDICATOR_DOT_SIZE + INDICATOR_GAP;
  * - 左侧 770 × 720 展示台：绑定宜家多角度真图图集，支持点击/滚轮上下滑动切换与平滑滑动指示器
  * - 右侧 510 × 720 磨砂详情流（标题价格 / 颜色尺寸规格 / 真实头像评论卡片 / 真实头像店铺卡片）
  */
-export function ProductDetailView({
+export const ProductDetailView = memo(function ProductDetailView({
   product,
   colorIndex,
   sizeIndex,
@@ -46,6 +47,7 @@ export function ProductDetailView({
   onSelectProduct,
   onExpandSpecs,
   onOpenCouponModal,
+  demoSlideSignal = null,
 }: ProductDetailViewProps) {
   const detailMeta = useMemo(() => getProductDetailMeta(product), [product]);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -54,6 +56,12 @@ export function ProductDetailView({
   useEffect(() => {
     setActiveSlide(0);
   }, [product.id]);
+
+  useEffect(() => {
+    if (!demoSlideSignal) return;
+    const maxIdx = Math.max(detailMeta.galleryImages.length - 1, 0);
+    setActiveSlide(Math.max(0, Math.min(demoSlideSignal.index, maxIdx)));
+  }, [demoSlideSignal, detailMeta.galleryImages.length]);
 
   useEffect(() => {
     // 提前异步预解码当前商品的所有预览图，避免首次切换滑入时主线程同步解码掉帧
@@ -100,7 +108,7 @@ export function ProductDetailView({
       <div
         data-node-id="171:2004"
         onWheel={handleStageWheel}
-        className={`absolute right-[510px] top-0 h-full w-[770px] overflow-hidden bg-white ${is3dCollapsed ? 'pointer-events-none' : ''}`}
+        className={`absolute right-[510px] top-0 h-full w-[770px] overflow-hidden bg-white ${is3dCollapsed ? 'pointer-events-none' : 'pointer-events-auto'}`}
         style={{
           contain: 'layout paint',
           visibility: is3dSettled ? 'hidden' : 'visible',
@@ -253,7 +261,7 @@ export function ProductDetailView({
       </div>
 
       {/* 右侧商品信息与规格栏 (510 × 720)：始终锚定于窗口右侧，随窗口向右收窄而保持完整清晰 */}
-      <div className="absolute right-0 top-0 h-full w-[510px]">
+      <div className="pointer-events-auto absolute right-0 top-0 h-full w-[510px]">
         <ProductDetailAside
           nodeId={is3dCollapsed ? '190:1551' : negativeDI ? '528:1137' : '528:807'}
           product={product}
@@ -270,4 +278,4 @@ export function ProductDetailView({
       </div>
     </div>
   );
-}
+});
